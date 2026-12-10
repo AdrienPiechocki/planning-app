@@ -147,6 +147,7 @@ class GeneratedPlanning(Base):
 
     weekly_input = relationship("WeeklyInput", back_populates="generated_planning")
     blocks = relationship("PlanningBlock", back_populates="planning", cascade="all, delete-orphan")
+    sync_logs = relationship("SyncLog", cascade="all, delete-orphan")
 
 
 class PlanningBlock(Base):
