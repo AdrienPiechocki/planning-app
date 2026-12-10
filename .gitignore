@@ -6,3 +6,5 @@ __pycache__/
 venv/
 data/
 ollama-data/
+postgres-data/
+.pytest_cache/

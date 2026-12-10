@@ -2,14 +2,19 @@
 Point d'entrée de l'application.
 Lancement en dev : uvicorn app.main:app --reload
 """
+import logging
+
 import httpx
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from app.auth import BasicAuthMiddleware
 from app.config import settings
 from app.database import Base, engine
 from app.routers import constraints, media, skills, planning, web
 from app.services import nextcloud_service
+
+logger = logging.getLogger(__name__)
 
 # Crée les tables si elles n'existent pas encore (suffisant pour le MVP ;
 # on passera à Alembic si le schéma devient plus complexe).
@@ -20,6 +25,16 @@ app = FastAPI(
     description="Génération assistée par IA locale d'un planning hebdomadaire, synchronisé avec Nextcloud.",
     version="0.1.0",
 )
+
+if settings.auth_username or settings.auth_password:
+    app.add_middleware(
+        BasicAuthMiddleware,
+        username=settings.auth_username,
+        password=settings.auth_password,
+    )
+else:
+    logger.warning("Authentification désactivée : définis AUTH_USERNAME et AUTH_PASSWORD "
+                   "avant d'exposer l'application sur le réseau.")
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 

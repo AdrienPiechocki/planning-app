@@ -8,3 +8,5 @@ planning.db
 .env
 data/
 README.md
+postgres-data/
+.pytest_cache/

@@ -1,0 +1,9 @@
+"""Les pages principales de l'interface web s'affichent."""
+import pytest
+
+
+@pytest.mark.parametrize("path", ["/semaine", "/media", "/skills", "/constraints"])
+def test_page_renders(client, path):
+    response = client.get(path)
+    assert response.status_code == 200
+    assert "planning://" in response.text

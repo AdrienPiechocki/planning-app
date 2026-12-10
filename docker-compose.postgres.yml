@@ -1,0 +1,29 @@
+# Variante PostgreSQL, à superposer au fichier principal :
+#   docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --build
+# La base démarre vide : les données SQLite existantes ne sont pas migrées.
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: planning-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: planning
+      POSTGRES_DB: planning
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?définis POSTGRES_PASSWORD dans .env}"
+    volumes:
+      - ./postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "planning"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - internal
+
+  planning-app:
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Mot de passe sans caractères spéciaux d'URL (@ : / #), ex. `openssl rand -hex 24`
+      DATABASE_URL: "postgresql+psycopg://planning:${POSTGRES_PASSWORD}@postgres:5432/planning"

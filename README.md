@@ -90,6 +90,35 @@ docker compose restart planning-app          # relancer l'app
 docker compose down                          # arrêter (les données restent dans ./data et ./ollama-data)
 ```
 
+## Authentification
+
+L'application est protégée par une authentification HTTP Basic (pages, API et `/docs`)
+dès que `AUTH_USERNAME` et `AUTH_PASSWORD` sont définis dans `.env`. Docker Compose
+refuse de démarrer sans eux. Seul `/api/health` reste public. Les écritures déclenchées
+depuis un autre site sont refusées.
+
+## PostgreSQL (facultatif)
+
+SQLite reste la base par défaut. Pour utiliser PostgreSQL, définir `POSTGRES_PASSWORD`
+dans `.env`, puis :
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --build
+```
+
+La base PostgreSQL démarre vide : les données SQLite ne sont pas migrées automatiquement.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Pour les lancer sur PostgreSQL, définir `TEST_DATABASE_URL` vers une base **dédiée aux
+tests** (elle est vidée à chaque test). La CI GitHub Actions les exécute sur SQLite et
+PostgreSQL, puis construit l'image Docker.
+
 ## Interface web
 
 - **`/semaine`** : le formulaire du week-end — coche les impératifs récurrents actifs,

@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     # Base de données
     database_url: str = "sqlite:///./planning.db"
 
+    # Authentification HTTP Basic (désactivée si les deux valeurs sont vides)
+    auth_username: str = ""
+    auth_password: str = ""
+
     # Nextcloud (sync Calendar)
     nextcloud_url: str = Field(default="", description="URL de base de ton Nextcloud, ex: https://cloud.example.com")
     nextcloud_username: str = Field(default="", description="Nom d'utilisateur Nextcloud")
