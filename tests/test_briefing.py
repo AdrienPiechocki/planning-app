@@ -135,3 +135,15 @@ def test_shares_are_remembered(client, library):
     with SessionLocal() as db:
         assert briefing.default_shares(db) == {"jeu": 70, "film_serie": 0, "projet_dev": 30}
     assert 'value="70"' in client.get("/semaine").text
+
+
+def test_preference_without_day_or_moment_is_ignored(client, library, monkeypatch):
+    fake_ollama(monkeypatch, {"preferences": [
+        {"activite": "jeu", "jour": "tous", "moment": "tous"},
+        {"activite": "film_serie", "jour": "vendredi", "moment": "soir"},
+    ]})
+    send(client, "je veux jouer, et un film vendredi soir")
+
+    with SessionLocal() as db:
+        saved = json.loads(db.query(models.WeeklyInput).one().preferences)
+        assert [p["activite"] for p in saved] == ["film_serie"]

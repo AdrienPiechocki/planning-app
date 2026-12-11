@@ -14,7 +14,7 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app import models
-from app.services import ai
+from app.services import ai, title_match
 from app.services.assembly import CATEGORIES, MOMENTS, WEEKDAY_NAMES, parse_time
 from app.utils import week_dates
 
@@ -22,6 +22,11 @@ DEFAULT_SHARES = {"jeu": 35, "film_serie": 25, "projet_dev": 40}
 # Une bibliothèque importée peut compter des centaines de titres : au-delà, l'IA
 # ne reçoit que les plus pertinents pour le message.
 MAX_ITEMS = 60
+# Mots (sans accents) qui montrent que le message parle de sorties
+OUTING_WORDS = re.compile(
+    r"\b(sorties?|sortir|sors|musees?|expos?|expositions?|bal+ades?|promenades?|promener|"
+    r"visites?|visiter|concerts?|spectacles?|theatre)\b"
+)
 
 
 def _object(properties: dict) -> dict:
@@ -131,6 +136,15 @@ def _most_relevant(items: list, title, message: str, started=lambda item: False)
     return sorted(items, key=score, reverse=True)[:MAX_ITEMS]
 
 
+def _talks_about_outings(db: Session, message: str) -> bool:
+    """Le message évoque-t-il une sortie, en général ou par le nom d'une des tiennes ?"""
+    text = _words(message)
+    said = set(text.split())
+    return bool(OUTING_WORDS.search(text)) or any(
+        said & {w for w in _words(o.nom).split() if len(w) >= 4} for o in db.query(models.Outing)
+    )
+
+
 def build_context(db: Session, message: str = "") -> str:
     """Le contenu de la base utile pour comprendre le message."""
     media = db.query(models.MediaItem).filter(models.MediaItem.statut != models.MediaStatus.TERMINE).all()
@@ -195,6 +209,7 @@ def create_week(
     message = message.strip()
     understood = interpret(db, message, shares, outing_count) if message else {}
     shares = clean_shares(understood.get("repartition"), shares)
+    resume = str(understood.get("resume") or "").strip()
 
     def known(key: str, query) -> list[int]:
         """Les identifiants proposés par l'IA qui existent vraiment."""
@@ -205,8 +220,27 @@ def create_week(
     games = known("jeux", media.filter(models.MediaItem.type == models.MediaType.JEU_VIDEO))
     films = known("films_series", media.filter(models.MediaItem.type != models.MediaType.JEU_VIDEO))
     skills = known("competences", db.query(models.SkillGoal))
+
+    # Les titres cités sont aussi cherchés par le code : un petit modèle en manque.
+    cited = title_match.mentioned(message, media.all())
+    missed = [m for m in cited if m.id not in games + films]
+    for item in cited:
+        is_game = item.type == models.MediaType.JEU_VIDEO
+        chosen = games if is_game else films
+        if item.id not in chosen:
+            chosen.append(item.id)
+        category = "jeu" if is_game else "film_serie"
+        shares[category] = shares[category] or 10
+    if missed:
+        # Le résumé de l'IA ignore ces titres (voire les dit absents) : on le remplace.
+        resume = "Titres reconnus dans ta bibliothèque : " + ", ".join(m.titre for m in cited) + "."
+    # Un petit modèle invente volontiers des sorties : ce qu'il en dit n'est pris
+    # en compte que si le message en parle. Sinon le réglage du formulaire fait foi.
+    outings_mentioned = _talks_about_outings(db, message)
+    if not outings_mentioned:
+        understood.pop("sorties", None)
     outings = known("sorties", db.query(models.Outing))
-    asked_count = understood.get("nombre_sorties")
+    asked_count = understood.get("nombre_sorties") if outings_mentioned else None
     if isinstance(asked_count, int):
         outing_count = min(7, max(0, asked_count))
     outing_count = max(outing_count, len(outings))
@@ -217,6 +251,10 @@ def create_week(
     preferences = [
         p for p in _list(understood.get("preferences"))
         if isinstance(p, dict) and p.get("activite") in (*CATEGORIES, "sortie")
+        and (p["activite"] != "sortie" or outings_mentioned)
+        # "tous les jours, à toute heure" n'est pas un moment demandé, et
+        # réserverait tous les créneaux au détriment de la répartition.
+        and (p["activite"] == "sortie" or p.get("jour") in WEEKDAY_NAMES or p.get("moment") in MOMENTS)
     ]
     # Demander un moment pour une activité implique de la programmer.
     for p in preferences:
@@ -238,7 +276,7 @@ def create_week(
     weekly_input = models.WeeklyInput(
         semaine_du=days[0],
         message=message,
-        resume=str(understood.get("resume") or "").strip(),
+        resume=resume,
         repartition=json.dumps(shares),
         preferences=json.dumps(preferences),
         inclure_weekend=include_weekend,

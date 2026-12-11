@@ -62,7 +62,9 @@ Sur un planning validé :
    vendredi soir. » L'IA reçoit ta bibliothèque, tes compétences et tes
    impératifs récurrents, et en tire : les titres et compétences demandés, les
    rendez-vous, les impératifs récurrents annulés, les moments souhaités, la
-   répartition et le week-end. Elle ne modifie pas ta bibliothèque. Un résumé de
+   répartition et le week-end. Elle ne modifie pas ta bibliothèque. Les titres
+   que tu cites sont aussi reconnus par le code, en entier ou par un mot qui
+   n'appartient qu'à eux (« Lain »), au cas où le modèle les manquerait. Un résumé de
    ce qu'elle a compris s'affiche sur le planning.
 2. **Impératifs** : les rendez-vous et les impératifs récurrents sont placés tels
    quels. Un impératif récurrent sans jour précis s'applique du lundi au vendredi.

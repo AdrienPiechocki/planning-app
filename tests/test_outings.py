@@ -110,3 +110,21 @@ def test_message_can_request_an_outing(client, monkeypatch):
         trip = db.query(models.PlanningBlock).filter_by(categorie=models.ActivityCategory.SORTIE).one()
         assert (trip.jour, trip.heure_debut.hour) == (SATURDAY, 14)
         assert briefing.default_outing_count(db) == 1
+
+
+@pytest.mark.parametrize("message, expected", [
+    ("Je dois emballer les cadeaux et regarder Lain", 0),  # l'IA invente une sortie
+    ("J'aimerais aller au musée", 1),
+    ("Le Louvre me tente", 1),
+])
+def test_ai_cannot_invent_outings(client, monkeypatch, message, expected):
+    client.post("/api/outings/", json={"nom": "Louvre", "departement": "75"})
+    monkeypatch.setattr(ai, "call_ollama", lambda *_args: json.dumps({
+        "nombre_sorties": 1,
+        "preferences": [{"activite": "sortie", "jour": "tous", "moment": "tous"}],
+    }))
+
+    client.post("/semaine", data={"semaine_du": MONDAY.isoformat(), "message": message, "nombre_sorties": "0"})
+
+    with SessionLocal() as db:
+        assert db.query(models.WeeklyInput).one().nombre_sorties == expected
