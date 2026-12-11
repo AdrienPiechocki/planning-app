@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app.config import settings
-from app.services import ai, genre_match, skill_match, title_match
+from app.services import ai, genre_match, skill_match, task_match, title_match
 from app.services.assembly import CATEGORIES, MOMENTS, WEEKDAY_NAMES, parse_time
 from app.utils import week_dates
 
@@ -323,9 +323,20 @@ def create_week(
         e for e in _list(understood.get("imperatifs_exceptionnels"))
         if isinstance(e, dict) and e.get("nom") and e.get("jour") in WEEKDAY_NAMES
     ]
+    # Les choses à faire sont repérées par le code ; si le modèle en a aussi fait
+    # un rendez-vous, c'est un doublon.
+    library = media.all()
+    tasks = task_match.requested_tasks(message, lambda text: bool(title_match.mentioned(text, library)))
+
+    def long_words(text):
+        return {w for w in _words(str(text)).split() if len(w) >= 4}
+
+    exceptions = [e for e in exceptions if not any(long_words(e["nom"]) & long_words(t["nom"]) for t in tasks)]
+    if tasks:
+        resume = f"{resume} À faire : {', '.join(t['nom'] for t in tasks)}.".strip()
     weekend_days = WEEKDAY_NAMES[5:]
     include_weekend = understood.get("inclure_weekend") is True or any(
-        item.get("jour") in weekend_days for item in preferences + exceptions
+        item.get("jour") in weekend_days for item in preferences + exceptions + tasks
     )
     days = week_dates(semaine_du, include_weekend=True)
 
@@ -333,6 +344,7 @@ def create_week(
         semaine_du=days[0],
         message=message,
         resume=resume,
+        taches=json.dumps(tasks, ensure_ascii=False),
         heure_lever=lever,
         heure_coucher=coucher,
         repartition=json.dumps(shares),

@@ -205,6 +205,42 @@ def _has_sessions_left(activities: list[dict], session_counts: dict[str, int]) -
     )
 
 
+def place_tasks(
+    weekdays: list[date], occupied: list[dict], tasks: list[dict],
+    bounds: Optional[tuple[time_cls, time_cls]] = None,
+) -> list[tuple[dict, date, Optional[time_cls], Optional[time_cls]]]:
+    """
+    Donne à chaque tâche le premier créneau libre assez long, au jour et au moment
+    demandés si possible. Retourne (tâche, jour, début, fin) ; sans heures si rien
+    n'est libre, pour que la tâche reste visible.
+    """
+    occupied = list(occupied)
+    placed = []
+    for task in tasks:
+        days = weekdays
+        if task.get("avant") in WEEKDAY_NAMES:
+            days = [d for d in weekdays if d.weekday() < WEEKDAY_NAMES.index(task["avant"])] or weekdays[:1]
+        wanted = [d for d in days if WEEKDAY_NAMES[d.weekday()] == task.get("jour")] or days
+        length = timedelta(minutes=task["duree"])
+        moment = MOMENTS.get(task.get("moment"))
+
+        candidates = []
+        for jour, start, end in _free_slots(wanted, occupied, bounds):
+            earliest = max(start, moment[0]) if moment else start
+            begin = datetime.combine(jour, earliest)
+            if begin + length <= datetime.combine(jour, end):
+                in_moment = not moment or earliest < moment[1]
+                candidates.append((not in_moment, jour, earliest, (begin + length).time()))
+        if not candidates:
+            placed.append((task, wanted[0], None, None))
+            continue
+        _, jour, start, end = min(candidates)
+        placed.append((task, jour, start, end))
+        occupied.append({"jour": jour.isoformat(), "heure_debut": start.strftime("%H:%M"),
+                         "heure_fin": end.strftime("%H:%M")})
+    return placed
+
+
 def _fits(activity: dict, remaining: float, slot_started: bool) -> bool:
     """
     Un épisode ou un film n'est écourté que s'il n'entre dans le créneau d'aucune

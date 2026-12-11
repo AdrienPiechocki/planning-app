@@ -19,7 +19,8 @@ from app import models
 from app.services import ai, interests
 from app.services.outings import place_outings, select_outings
 from app.services.assembly import (
-    BLOCK_TARGET_MINUTES, assemble_weekly_blocks, compute_pause_slots, day_bounds, parse_time, step_description,
+    BLOCK_TARGET_MINUTES, assemble_weekly_blocks, compute_pause_slots, day_bounds, parse_time, place_tasks,
+    step_description,
 )
 from app.services.selection import select_project_skills, select_weekly_subjects
 from app.utils import WEEKDAY_NAMES_FR, week_dates
@@ -55,7 +56,8 @@ def insert_deterministic_blocks(
     db: Session, planning: models.GeneratedPlanning, weekly_input: models.WeeklyInput,
 ) -> list[dict]:
     """
-    Crée les blocs des impératifs récurrents actifs et exceptionnels.
+    Crée les blocs des impératifs récurrents actifs et exceptionnels, puis des
+    tâches à faire dans les créneaux restants.
     Un impératif récurrent sans jour précis s'applique du lundi au vendredi ;
     un impératif fixé au samedi ou dimanche n'apparaît que si le week-end est inclus.
     Retourne les créneaux occupés.
@@ -95,6 +97,18 @@ def insert_deterministic_blocks(
             planning_id=planning.id, jour=ec.jour,
             heure_debut=ec.heure_debut, heure_fin=ec.heure_fin,
             titre=ec.nom, description=ec.description or "",
+            categorie=models.ActivityCategory.IMPERATIF_EXCEPTIONNEL, ordre=0,
+        ))
+
+    tasks = place_tasks(
+        days, _occupied_by_blocks(created) + compute_pause_slots(days),
+        json.loads(weekly_input.taches or "[]"),
+        day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher),
+    )
+    for task, jour, start, end in tasks:
+        created.append(models.PlanningBlock(
+            planning_id=planning.id, jour=jour, heure_debut=start, heure_fin=end,
+            titre=task["nom"], description="",
             categorie=models.ActivityCategory.IMPERATIF_EXCEPTIONNEL, ordre=0,
         ))
 

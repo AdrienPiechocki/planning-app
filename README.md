@@ -73,7 +73,9 @@ Sur un planning validé :
    n'appartient qu'à eux (« Lain »), ainsi que les genres de jeux importés de
    Ludodex (« un platformer 3D »). Ce que tu demandes ainsi remplace les choix du
    modèle. Tu peux aussi nommer une compétence absente de ta liste (« apprendre
-   Rust ») : elle sert pour la semaine, sans être enregistrée. Un résumé de
+   Rust ») : elle sert pour la semaine, sans être enregistrée. Une chose à faire
+   (« je dois emballer les cadeaux ») reçoit un créneau d'une heure ; précise un
+   jour ou une durée si besoin (« samedi matin », « pendant 2h »). Un résumé de
    ce qu'elle a compris s'affiche sur le planning.
 2. **Impératifs** : les rendez-vous et les impératifs récurrents sont placés tels
    quels. Un impératif récurrent sans jour précis s'applique du lundi au vendredi.
