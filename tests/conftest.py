@@ -21,7 +21,7 @@ from sqlalchemy import event
 
 from app.database import Base, engine
 from app.main import app
-from app.services import llm_service
+from app.services import ai
 
 if engine.dialect.name == "sqlite":
     # SQLite ignore les clés étrangères par défaut, contrairement à PostgreSQL
@@ -43,9 +43,9 @@ def fresh_database():
 def no_ollama(monkeypatch):
     """Aucun test ne doit appeler un vrai serveur Ollama."""
     def unavailable(*_args, **_kwargs):
-        raise llm_service.OllamaError("Ollama désactivé pendant les tests")
+        raise ai.OllamaError("Ollama désactivé pendant les tests")
 
-    monkeypatch.setattr(llm_service, "call_ollama", unavailable)
+    monkeypatch.setattr(ai, "call_ollama", unavailable)
 
 
 @pytest.fixture

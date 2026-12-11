@@ -22,7 +22,7 @@
   <div class="field">
     <label>Catégorie</label>
     <select name="categorie">
-      {% for value, label in [('loisir','Loisir'), ('projet_dev','Projet dev'), ('imperatif_recurrent','Impératif récurrent'), ('imperatif_exceptionnel','Impératif exceptionnel')] %}
+      {% for value, label in [('loisir','Loisir'), ('projet_dev','Projet dev'), ('sortie','Sortie'), ('imperatif_recurrent','Impératif récurrent'), ('imperatif_exceptionnel','Impératif exceptionnel')] %}
       <option value="{{ value }}" {{ 'selected' if block.categorie.value == value else '' }}>{{ label }}</option>
       {% endfor %}
     </select>

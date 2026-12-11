@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime, timedelta
 
 import caldav
+from caldav.lib.error import NotFoundError
 from icalendar import Calendar as ICalCalendar, Event as ICalEvent
 from sqlalchemy.orm import Session
 
@@ -59,7 +60,8 @@ def get_or_create_calendar(client: caldav.DAVClient):
 
 def build_ical_event(block: models.PlanningBlock) -> tuple[str, str]:
     """Retourne (uid, contenu_ics) pour un bloc de planning."""
-    uid = str(uuid.uuid4())
+    # Un UID déjà attribué est réutilisé : l'événement est alors écrasé, pas dupliqué.
+    uid = block.nextcloud_event_uid or str(uuid.uuid4())
     cal = ICalCalendar()
     cal.add("prodid", "-//PlanningApp//FR")
     cal.add("version", "2.0")
@@ -114,15 +116,18 @@ def sync_planning(db: Session, planning: models.GeneratedPlanning) -> list[str]:
 
     for block in planning.blocks:
         if calendar is not None:
+            # Attribué avant l'envoi : si la réponse se perd, une nouvelle
+            # tentative écrasera le même événement.
+            block.nextcloud_event_uid = block.nextcloud_event_uid or str(uuid.uuid4())
             try:
-                uid = sync_block_to_calendar(calendar, block)
-                block.nextcloud_event_uid = uid
+                sync_block_to_calendar(calendar, block)
                 db.add(models.SyncLog(
                     planning_id=planning.id, cible="calendar", succes=True,
                     message=f"Événement créé pour '{block.titre}'",
                 ))
             except Exception as exc:
                 logger.error("Sync calendar échouée pour bloc %s: %s", block.id, exc)
+                warnings.append(f"Événement non synchronisé pour '{block.titre}' : {exc}")
                 db.add(models.SyncLog(
                     planning_id=planning.id, cible="calendar", succes=False,
                     message=f"Échec pour '{block.titre}': {exc}",
@@ -130,3 +135,32 @@ def sync_planning(db: Session, planning: models.GeneratedPlanning) -> list[str]:
 
     db.commit()
     return warnings
+
+
+def delete_planning_events(db: Session, planning: models.GeneratedPlanning) -> list[str]:
+    """
+    Supprime de Nextcloud les événements créés pour ce planning.
+    Retourne la liste des erreurs (vide si tout a été supprimé ou s'il n'y avait rien).
+    """
+    synced = [b for b in planning.blocks if b.nextcloud_event_uid]
+    if not synced:
+        return []
+    try:
+        calendar = get_or_create_calendar(get_caldav_client())
+    except Exception as exc:
+        logger.error("Connexion Calendar Nextcloud échouée: %s", exc)
+        return [f"Calendar Nextcloud injoignable : {exc}"]
+
+    errors: list[str] = []
+    for block in synced:
+        try:
+            calendar.event_by_uid(block.nextcloud_event_uid).delete()
+        except NotFoundError:
+            pass  # déjà supprimé côté Nextcloud
+        except Exception as exc:
+            logger.error("Suppression de l'événement échouée pour bloc %s: %s", block.id, exc)
+            errors.append(f"Événement non supprimé pour '{block.titre}' : {exc}")
+            continue
+        block.nextcloud_event_uid = None
+    db.commit()
+    return errors

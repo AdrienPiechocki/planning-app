@@ -3,160 +3,82 @@
 {% block content %}
 
 <div class="eyebrow">Briefing hebdomadaire</div>
-<h1>Prépare ta semaine</h1>
-<p class="muted small">Renseigne les impératifs, tes envies de loisir et le thème du projet dev. L'IA locale se charge de proposer un planning à partir de ça.</p>
+<h1>Raconte-moi ta semaine</h1>
+<p class="muted small">Rendez-vous, envies, idée de projet : écris-le comme tu le dirais. L'IA connaît ta <a href="/media">bibliothèque</a>, tes <a href="/sorties">sorties</a>, tes <a href="/skills">compétences</a> et tes <a href="/constraints">impératifs récurrents</a>.</p>
 
-<form method="post" action="/semaine" x-data="{
-  exceptionnels: [{nom: '', jour: '', heure_debut: '', heure_fin: ''}]
-}" style="margin-top: 1.5rem;">
+{% if error %}
+<div class="banner banner--warning" style="margin-top: 1rem;">
+  ⚠ Ton message n'a pas pu être lu : {{ error }}<br>
+  <span class="small">Rien n'a été enregistré. Réessaie, ou vide le message pour générer un planning sans IA pour le comprendre.</span>
+</div>
+{% endif %}
+
+<form method="post" action="/semaine" style="margin-top: 1.5rem;"
+      x-data="{ sending: false }" @submit="sending = true">
 
   <div class="card" style="margin-bottom: 1.25rem;">
-    <h2>Semaine concernée</h2>
-    <div class="field" style="max-width: 220px;">
-      <label for="semaine_du">Lundi de la semaine</label>
-      <input type="date" id="semaine_du" name="semaine_du" value="{{ default_monday }}" required>
+    <div class="field">
+      <label for="message">Ton message</label>
+      <textarea id="message" name="message" class="message-input"
+        placeholder="J'ai un entretien mardi à 14h. Cette semaine je veux surtout avancer sur Rust, finir Outer Wilds, et regarder un film vendredi soir.">{{ message }}</textarea>
     </div>
-  </div>
-
-  <div class="card" style="margin-bottom: 1.25rem;">
-    <h2>Impératifs récurrents actifs cette semaine</h2>
-    {% if recurring_constraints %}
-      {% for rc in recurring_constraints %}
-      <div class="checkbox-row">
-        <input type="checkbox" id="rc_{{ rc.id }}" name="recurring_ids" value="{{ rc.id }}" checked>
-        <label for="rc_{{ rc.id }}">{{ rc.nom }}{% if rc.jour_prefere %} <span class="muted small">({{ rc.jour_prefere }})</span>{% endif %}</label>
-      </div>
-      {% endfor %}
-    {% else %}
-      <p class="muted small">Aucun impératif récurrent enregistré. <a href="/constraints">En ajouter un</a>.</p>
-    {% endif %}
+    <div class="field" style="max-width: 220px; margin-bottom: 0;">
+      <label for="semaine_du">Semaine du</label>
+      <input type="date" id="semaine_du" name="semaine_du" value="{{ semaine_du }}" required>
+    </div>
   </div>
 
   <div class="card" style="margin-bottom: 1.25rem;">
-    <h2>Impératifs exceptionnels (cette semaine uniquement)</h2>
-    <template x-for="(exc, i) in exceptionnels" :key="i">
-      <div class="field-row" style="margin-bottom: 0.75rem; align-items: flex-end;">
-        <div class="field">
-          <label>Nom</label>
-          <input type="text" name="exc_nom" x-model="exc.nom" placeholder="Entretien d'embauche">
-        </div>
-        <div class="field">
-          <label>Jour</label>
-          <input type="date" name="exc_jour" x-model="exc.jour">
-        </div>
-        <div class="field">
-          <label>Début</label>
-          <input type="time" name="exc_heure_debut" x-model="exc.heure_debut">
-        </div>
-        <div class="field">
-          <label>Fin</label>
-          <input type="time" name="exc_heure_fin" x-model="exc.heure_fin">
-        </div>
-        <button type="button" class="btn-ghost btn-sm" @click="exceptionnels.splice(i, 1)" x-show="exceptionnels.length > 1">Retirer</button>
+    <h2>Tes journées</h2>
+    <p class="muted small">Rien n'est programmé avant le lever ni après le coucher (23:59 au plus tard).</p>
+    <div class="field-row">
+      <div class="field" style="margin-bottom: 0;">
+        <label for="heure_lever">Lever</label>
+        <input type="time" id="heure_lever" name="heure_lever" value="{{ hours[0] }}" required>
       </div>
-    </template>
-    <button type="button" class="btn-sm" @click="exceptionnels.push({nom: '', jour: '', heure_debut: '', heure_fin: ''})">+ Ajouter un impératif exceptionnel</button>
+      <div class="field" style="margin-bottom: 0;">
+        <label for="heure_coucher">Coucher</label>
+        <input type="time" id="heure_coucher" name="heure_coucher" value="{{ hours[1] }}" required>
+      </div>
+    </div>
+    <h3 style="margin: 1.25rem 0 0.25rem;">Pauses repas</h3>
+    <p class="muted small">Rien n'est programmé pendant ces pauses. Laisse un repas vide pour ne pas en réserver.</p>
+    {% for meal, label in meals %}
+    <div class="field-row">
+      <div class="field">
+        <label for="pause_{{ meal }}_debut">{{ label }} : de</label>
+        <input type="time" id="pause_{{ meal }}_debut" name="pause_{{ meal }}_debut" value="{{ pauses[meal][0] if meal in pauses else '' }}">
+      </div>
+      <div class="field">
+        <label for="pause_{{ meal }}_fin">à</label>
+        <input type="time" id="pause_{{ meal }}_fin" name="pause_{{ meal }}_fin" value="{{ pauses[meal][1] if meal in pauses else '' }}">
+      </div>
+    </div>
+    {% endfor %}
   </div>
 
-  <div class="card" style="margin-bottom: 1.25rem;" x-data="{ mode: 'priorise' }">
-    <h2>Envie de jeu</h2>
-    <p class="muted small">Aucune IA n'intervient dans ce choix : c'est un algorithme. "Sélection priorisée" pioche dans toute la bibliothèque en donnant la priorité aux jeux "en cours". "Sélection aléatoire" tire au sort, sans priorité, uniquement parmi les jeux que tu coches ci-dessous.</p>
-    <div class="field" style="max-width: 220px; margin-bottom: 0.75rem;">
-      <label for="nombre_jeux">Nombre de jeux cette semaine</label>
-      <input type="number" id="nombre_jeux" name="nombre_jeux" value="1" min="0" max="10">
-    </div>
-    <div class="checkbox-row">
-      <input type="radio" id="jeu_mode_priorise" name="jeu_mode" value="priorise" x-model="mode" checked>
-      <label for="jeu_mode_priorise">Sélection priorisée (en cours &gt; à faire) dans toute la bibliothèque</label>
-    </div>
-    <div class="checkbox-row">
-      <input type="radio" id="jeu_mode_aleatoire" name="jeu_mode" value="aleatoire" x-model="mode">
-      <label for="jeu_mode_aleatoire">Sélection aléatoire (sans priorité) parmi ma sélection</label>
-    </div>
-    <div x-show="mode === 'aleatoire'" style="margin-top: 0.5rem; margin-left: 1.5rem;">
-      {% for m in jeux %}
-      <div class="checkbox-row">
-        <input type="checkbox" id="jeu_{{ m.id }}" name="loisir_jeu_media_ids" value="{{ m.id }}" :disabled="mode !== 'aleatoire'">
-        <label for="jeu_{{ m.id }}">
-          {{ m.titre }}
-          <span class="muted small">({{ m.statut.value }})</span>
-        </label>
+  <div class="card" style="margin-bottom: 1.25rem;">
+    <h2>Répartition du temps libre</h2>
+    <p class="muted small">Part visée pour chaque activité, en %. 0 = rien cette semaine. Tu peux aussi le demander dans ton message (« plus de dev, pas de film »), qui l'emporte sur ces valeurs.</p>
+    <div class="field-row">
+      {% for key, label in share_labels %}
+      <div class="field" style="margin-bottom: 0;">
+        <label for="part_{{ key }}">{{ label }}</label>
+        <input type="number" id="part_{{ key }}" name="part_{{ key }}" value="{{ shares[key] }}" min="0" max="100" step="5" required>
       </div>
-      {% else %}
-      <p class="muted small">Aucun jeu en bibliothèque. <a href="/media">En ajouter un</a>.</p>
       {% endfor %}
     </div>
-    <div class="field" style="margin-top: 0.75rem;">
-      <label>Note pour cette envie de jeu (optionnel)</label>
-      <textarea name="notes_jeu" placeholder="ex: j'aimerais surtout avancer le donjon final"></textarea>
+  </div>
+
+  <div class="card" style="margin-bottom: 1.25rem;">
+    <h2>Sorties</h2>
+    <div class="field" style="max-width: 220px; margin-bottom: 0;">
+      <label for="nombre_sorties">Nombre cette semaine</label>
+      <input type="number" id="nombre_sorties" name="nombre_sorties" value="{{ outing_count }}" min="0" max="7">
     </div>
   </div>
 
-  <div class="card" style="margin-bottom: 1.25rem;" x-data="{ mode: 'priorise' }">
-    <h2>Envie de film ou série</h2>
-    <p class="muted small">Aucune IA n'intervient dans ce choix : c'est un algorithme. "Sélection priorisée" pioche dans toute la bibliothèque en donnant la priorité à ce qui est "en cours". "Sélection aléatoire" tire au sort, sans priorité, uniquement parmi ta sélection ci-dessous.</p>
-    <div class="field" style="max-width: 220px; margin-bottom: 0.75rem;">
-      <label for="nombre_films_series">Nombre de films/séries cette semaine</label>
-      <input type="number" id="nombre_films_series" name="nombre_films_series" value="1" min="0" max="10">
-    </div>
-    <div class="checkbox-row">
-      <input type="radio" id="film_serie_mode_priorise" name="film_serie_mode" value="priorise" x-model="mode" checked>
-      <label for="film_serie_mode_priorise">Sélection priorisée (en cours &gt; à faire) dans toute la bibliothèque</label>
-    </div>
-    <div class="checkbox-row">
-      <input type="radio" id="film_serie_mode_aleatoire" name="film_serie_mode" value="aleatoire" x-model="mode">
-      <label for="film_serie_mode_aleatoire">Sélection aléatoire (sans priorité) parmi ma sélection</label>
-    </div>
-    <div x-show="mode === 'aleatoire'" style="margin-top: 0.5rem; margin-left: 1.5rem;">
-      {% for m in films_series %}
-      <div class="checkbox-row">
-        <input type="checkbox" id="film_serie_{{ m.id }}" name="loisir_film_serie_media_ids" value="{{ m.id }}" :disabled="mode !== 'aleatoire'">
-        <label for="film_serie_{{ m.id }}">
-          {{ m.titre }}
-          <span class="muted small">({{ m.type.value }}, {{ m.statut.value }})</span>
-        </label>
-      </div>
-      {% else %}
-      <p class="muted small">Aucun film/série en bibliothèque. <a href="/media">En ajouter un</a>.</p>
-      {% endfor %}
-    </div>
-    <div class="field" style="margin-top: 0.75rem;">
-      <label>Note pour cette envie de film/série (optionnel)</label>
-      <textarea name="notes_film_serie" placeholder="ex: si possible en VO sous-titrée"></textarea>
-    </div>
-  </div>
-
-  <div class="card" style="margin-bottom: 1.25rem;" x-data="{ mode: 'aleatoire' }">
-    <h2>Projet de développement</h2>
-    <p class="muted small">Aucune IA n'intervient dans ce choix de sujet : c'est un algorithme. "Choix aléatoire" tire au sort une compétence (priorité aux envies d'apprentissage). "Sélection par l'utilisateur" utilise directement ce que tu coches (un ou plusieurs sujets, combinés par l'IA en une seule idée de projet).</p>
-    <div class="checkbox-row">
-      <input type="radio" id="dev_mode_aleatoire" name="dev_mode" value="aleatoire" x-model="mode" checked>
-      <label for="dev_mode_aleatoire">Choix aléatoire unique en fonction des compétences</label>
-    </div>
-    <div class="checkbox-row">
-      <input type="radio" id="dev_mode_manuel" name="dev_mode" value="manuel" x-model="mode">
-      <label for="dev_mode_manuel">Sélection unique ou multiple par l'utilisateur</label>
-    </div>
-    <div x-show="mode === 'manuel'" style="margin-top: 0.5rem; margin-left: 1.5rem;">
-      {% for s in skill_goals %}
-      <div class="checkbox-row">
-        <input type="checkbox" id="skill_{{ s.id }}" name="projet_dev_skill_ids" value="{{ s.id }}" :disabled="mode !== 'manuel'">
-        <label for="skill_{{ s.id }}">
-          {{ s.nom }}
-          <span class="muted small">({{ s.niveau_actuel or "niveau non précisé" }}{% if s.est_envie_apprentissage %}, envie d'apprentissage{% endif %})</span>
-        </label>
-      </div>
-      {% else %}
-      <p class="muted small">Aucune compétence enregistrée. <a href="/skills">En ajouter une</a>.</p>
-      {% endfor %}
-    </div>
-    <div class="field" style="margin-top: 0.75rem;">
-      <label>Note pour ce projet dev (optionnel)</label>
-      <textarea name="notes_projet_dev" placeholder="ex: améliorer mon rice avec Quickshell"></textarea>
-    </div>
-  </div>
-
-  <button type="submit" class="btn-primary">Générer le planning →</button>
+  <button type="submit" class="btn-primary" :disabled="sending" x-text="sending ? 'Génération en cours…' : 'Générer le planning →'">Générer le planning →</button>
 </form>
 
 {% if recent_inputs %}

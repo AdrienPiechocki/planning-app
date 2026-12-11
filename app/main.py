@@ -10,15 +10,15 @@ from fastapi.staticfiles import StaticFiles
 
 from app.auth import BasicAuthMiddleware
 from app.config import settings
-from app.database import Base, engine
-from app.routers import constraints, media, skills, planning, web
+from app.database import engine
+from app.migrate import run_migrations
+from app.routers import constraints, imports, media, outings, skills, planning, web
 from app.services import nextcloud_service
 
 logger = logging.getLogger(__name__)
 
-# Crée les tables si elles n'existent pas encore (suffisant pour le MVP ;
-# on passera à Alembic si le schéma devient plus complexe).
-Base.metadata.create_all(bind=engine)
+# Crée ou met à jour les tables (migrations Alembic)
+run_migrations(engine)
 
 app = FastAPI(
     title="Planning App",
@@ -40,9 +40,11 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 app.include_router(constraints.router)
 app.include_router(media.router)
+app.include_router(outings.router)
 app.include_router(skills.router)
 app.include_router(planning.router)
 app.include_router(web.router)
+app.include_router(imports.router)
 
 
 @app.get("/api/health", tags=["Santé"])

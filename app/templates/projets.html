@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Projets{% endblock %}
+{% block content %}
+
+<div class="eyebrow">Historique</div>
+<h1>Projets proposés</h1>
+<p class="muted small">Les idées déjà proposées sont signalées à l'IA pour éviter les répétitions. Mets à jour leur statut pour suivre ton avancement.</p>
+
+<form method="post" action="/projets/interets" class="card" style="margin-top: 1.5rem;">
+  <div class="field">
+    <label for="centres_interet">Tes centres d'intérêt, un par ligne</label>
+    <textarea id="centres_interet" name="centres_interet" rows="6"
+      placeholder="mon serveur Nextcloud, que j'aimerais automatiser">{{ interests }}</textarea>
+    <p class="muted small">Les idées de projet partent de là. Plus c'est précis (tes projets en cours, ce qui te manque au quotidien), plus elles te serviront.</p>
+  </div>
+  <button type="submit" class="btn-sm">Enregistrer</button>
+</form>
+
+<div class="table-wrap" style="margin-top: 1.5rem;">
+<table>
+  <thead><tr><th>Projet</th><th>Sujets</th><th>Proposé le</th><th>Statut</th><th></th></tr></thead>
+  <tbody>
+    {% for item in items %}
+    <tr>
+      <td data-label="Projet">
+        <div>
+          {% if item.planning_id %}<a href="/planning/{{ item.planning_id }}"><strong>{{ item.titre }}</strong></a>{% else %}<strong>{{ item.titre }}</strong>{% endif %}
+          <div class="muted small">{{ item.description }}</div>
+        </div>
+      </td>
+      <td data-label="Sujets">{{ item.sujets }}</td>
+      <td data-label="Proposé le">{{ item.created_at.strftime('%d/%m/%Y') }}</td>
+      <td data-label="Statut">
+        <form method="post" action="/projets/{{ item.id }}/status">
+          <select name="statut" aria-label="Statut du projet" onchange="this.form.submit()">
+            {% for value, label in statuses %}
+            <option value="{{ value }}" {{ 'selected' if item.statut == value else '' }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="/projets/{{ item.id }}/delete" onsubmit="return confirm('Retirer ce projet de l\'historique ?');">
+          <button type="submit" class="btn-sm btn-danger">Supprimer</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">Aucun projet proposé pour l'instant.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% endblock %}

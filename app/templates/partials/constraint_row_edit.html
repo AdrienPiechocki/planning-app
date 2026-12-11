@@ -7,8 +7,8 @@
     <div class="field">
       <label>Jour préféré <span class="muted">(optionnel)</span></label>
       <select name="jour_prefere">
-        <option value="" {{ 'selected' if not item.jour_prefere else '' }}>Flexible / tous les jours</option>
-        {% for jour in ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi'] %}
+        <option value="" {{ 'selected' if not item.jour_prefere else '' }}>Flexible / du lundi au vendredi</option>
+        {% for jour in ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'] %}
         <option value="{{ jour }}" {{ 'selected' if item.jour_prefere == jour else '' }}>{{ jour|capitalize }}</option>
         {% endfor %}
       </select>

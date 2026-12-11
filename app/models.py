@@ -10,13 +10,15 @@ Vue d'ensemble :
 - GeneratedPlanning     : le planning généré par l'IA (brouillon -> validé)
 - PlanningBlock         : chaque créneau/activité individuel du planning
 - SyncLog               : historique des synchronisations vers Nextcloud
+- Outing                : sorties en Île-de-France (musée, balade...)
+- ProjectIdea           : historique des projets dev proposés par l'IA et leur avancement
 """
 import enum
 from datetime import datetime
 
 from sqlalchemy import (
     Column, Integer, String, Text, Boolean, DateTime, Date, Time,
-    ForeignKey, Enum as SAEnum
+    ForeignKey, Enum as SAEnum, false
 )
 from sqlalchemy.orm import relationship
 
@@ -45,6 +47,35 @@ class ActivityCategory(str, enum.Enum):
     IMPERATIF_EXCEPTIONNEL = "imperatif_exceptionnel"
     LOISIR = "loisir"
     PROJET_DEV = "projet_dev"
+    SORTIE = "sortie"
+
+
+# Les sorties sont limitées à la région parisienne.
+IDF_DEPARTMENTS = {
+    "75": "Paris",
+    "77": "Seine-et-Marne",
+    "78": "Yvelines",
+    "91": "Essonne",
+    "92": "Hauts-de-Seine",
+    "93": "Seine-Saint-Denis",
+    "94": "Val-de-Marne",
+    "95": "Val-d'Oise",
+}
+OUTING_TYPES = {
+    "musee": "Musée",
+    "exposition": "Exposition",
+    "balade": "Balade",
+    "spectacle": "Spectacle / concert",
+    "autre": "Autre",
+}
+
+
+class ProjectStatus(str, enum.Enum):
+    PROPOSE = "propose"
+    EN_COURS = "en_cours"
+    TERMINE = "termine"
+    ECARTE = "ecarte"  # remplacé par une autre idée, ou pas retenu
+    ALTERNATIVE = "alternative"  # proposée en plus de l'idée retenue, au choix
 
 
 class RecurringConstraint(Base):
@@ -84,6 +115,11 @@ class MediaItem(Base):
     duree_session_minutes = Column(Integer, default=90)  # durée cible d'une session de cette activité
     sessions_restantes = Column(Integer, nullable=True)  # optionnel : plafonne le nb de séances/semaine (ex: épisodes restants)
     notes = Column(Text, default="")
+    # Renseignés pour les éléments importés
+    source = Column(String(20), nullable=True)  # "ludodex" ou "nextcloud"
+    external_id = Column(String(500), nullable=True)  # identifiant dans la source
+    url = Column(String(1000), nullable=True)  # lien pour ouvrir le fichier
+    genres = Column(Text, nullable=True)  # séparés par des virgules, ex: "3D Platformer,Metroidvania"
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -121,10 +157,26 @@ class WeeklyInput(Base):
     # plusieurs sujets combinés en une seule idée de projet par l'IA).
     dev_mode = Column(String(20), default="aleatoire")
     projet_dev_skill_ids = Column(Text, default="[]")  # sélection directe pour le mode "manuel"
+    # Noms cités dans le message mais absents des compétences enregistrées (JSON)
+    competences_libres = Column(Text, nullable=True)
+    taches = Column(Text, nullable=True)  # choses à faire citées dans le message (JSON)
+    # "HH:MM" ; vide = les valeurs de la configuration
+    heure_lever = Column(String(5), nullable=True)
+    heure_coucher = Column(String(5), nullable=True)
+    # {"dejeuner": ["12:30", "13:30"], ...} ; vide = les pauses de la configuration
+    pauses = Column(Text, nullable=True)
 
     notes_jeu = Column(Text, default="")
     notes_film_serie = Column(Text, default="")
     notes_projet_dev = Column(Text, default="")
+    inclure_weekend = Column(Boolean, nullable=False, default=False, server_default=false())
+    # Saisie en langage naturel (vides pour les semaines créées via l'API)
+    message = Column(Text, nullable=True)  # le message de l'utilisateur
+    resume = Column(Text, nullable=True)  # ce que l'IA en a compris
+    repartition = Column(Text, nullable=True)  # JSON {"jeu": %, "film_serie": %, "projet_dev": %}
+    preferences = Column(Text, nullable=True)  # JSON [{"activite", "jour", "moment"}]
+    nombre_sorties = Column(Integer, nullable=False, default=0, server_default="0")
+    sortie_ids = Column(Text, nullable=True)  # JSON : sorties demandées explicitement
     created_at = Column(DateTime, default=datetime.utcnow)
 
     exceptional_constraints = relationship(
@@ -148,6 +200,8 @@ class GeneratedPlanning(Base):
     weekly_input = relationship("WeeklyInput", back_populates="generated_planning")
     blocks = relationship("PlanningBlock", back_populates="planning", cascade="all, delete-orphan")
     sync_logs = relationship("SyncLog", cascade="all, delete-orphan")
+    # Pas de suppression en cascade : l'historique survit au planning.
+    project_ideas = relationship("ProjectIdea", order_by="ProjectIdea.id")
 
 
 class PlanningBlock(Base):
@@ -177,4 +231,45 @@ class SyncLog(Base):
     cible = Column(String(50), nullable=False)  # "calendar"
     succes = Column(Boolean, default=False)
     message = Column(Text, default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Setting(Base):
+    """Un réglage saisi dans l'interface."""
+    __tablename__ = "settings"
+
+    cle = Column(String(50), primary_key=True)
+    valeur = Column(Text, nullable=False, default="")
+
+
+class ProjectIdea(Base):
+    __tablename__ = "project_ideas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    planning_id = Column(Integer, ForeignKey("generated_plannings.id", ondelete="SET NULL"), nullable=True)
+    titre = Column(String(300), nullable=False)
+    description = Column(Text, default="")
+    sujets = Column(Text, default="")  # noms des compétences, pour l'affichage
+    skill_ids = Column(Text, default="[]")  # IDs des compétences, pour regénérer sur les mêmes sujets
+    statut = Column(String(20), nullable=False, default=ProjectStatus.PROPOSE.value)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Outing(Base):
+    __tablename__ = "outings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    nom = Column(String(200), nullable=False)
+    type = Column(String(20), nullable=False, default="autre")  # clé de OUTING_TYPES
+    departement = Column(String(2), nullable=False)  # clé de IDF_DEPARTMENTS
+    lieu = Column(String(200), default="")  # ville, arrondissement ou adresse
+    duree_minutes = Column(Integer, nullable=False, default=180)  # trajet compris
+    faite = Column(Boolean, nullable=False, default=False)
+    notes = Column(Text, default="")
+    # Renseignés pour les événements venus de « Que faire à Paris »
+    source_id = Column(String(50), nullable=True)
+    url = Column(String(1000), nullable=True)
+    date_debut = Column(Date, nullable=True)
+    date_fin = Column(Date, nullable=True)
+    horaires = Column(Text, nullable=True)  # séances : "début_fin;début_fin;..."
     created_at = Column(DateTime, default=datetime.utcnow)

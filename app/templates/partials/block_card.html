@@ -3,6 +3,7 @@
     {%- if block.categorie.value == 'imperatif_recurrent' -%}Récurrent
     {%- elif block.categorie.value == 'imperatif_exceptionnel' -%}Exceptionnel
     {%- elif block.categorie.value == 'projet_dev' -%}Dev
+    {%- elif block.categorie.value == 'sortie' -%}Sortie
     {%- else -%}Loisir{%- endif -%}
   </span>
   {% if block.heure_debut and block.heure_fin %}
@@ -11,7 +12,7 @@
   <div class="block-card__time">Toute la journée</div>
   {% endif %}
   <div class="block-card__title">{{ block.titre }}</div>
-  {% if block.description %}<p class="block-card__desc">{{ block.description }}</p>{% endif %}
+  {% if block.description %}<p class="block-card__desc" title="{{ block.description }}">{{ block.description|short_links }}</p>{% endif %}
 
   {% if planning.statut.value != 'valide' %}
   <div class="block-card__actions">
