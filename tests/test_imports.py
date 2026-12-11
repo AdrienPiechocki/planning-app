@@ -1,6 +1,7 @@
 """Imports : Ludodex, dossiers Nextcloud et CV."""
 import json
 import sqlite3
+from urllib.parse import quote, unquote
 
 import httpx
 import pytest
@@ -73,42 +74,88 @@ def test_titles_are_cleaned(filename, title):
     assert nextcloud_media.clean_title(filename) == title
 
 
-def dav_entry(href, file_id, folder=False):
+ROOT = "/remote.php/dav/files/moi/Videos"
+# Chemins relatifs au dossier choisi ; ceux qui finissent par "/" sont des dossiers.
+TREE = [
+    "Alien.1979.mkv",
+    "affiche.jpg",
+    "Dune (2021)/", "Dune (2021)/dune.mkv", "Dune (2021)/Bonus/", "Dune (2021)/Bonus/making-of.mp4",
+    "SF/", "SF/Solaris (1972)/", "SF/Solaris (1972)/partie1.mkv", "SF/Solaris (1972)/partie2.mkv",
+    "Dark/", "Dark/Saison 1/", "Dark/Saison 1/e01.mkv", "Dark/Saison 1/e02.mkv",
+    "Dark/Saison 2/", "Dark/Saison 2/e01.mkv",
+    "Vide/",
+]
+
+
+def dav_response(path, file_id, folder):
     kind = "<d:collection/>" if folder else ""
+    href = quote(f"{ROOT}/{path}".rstrip("/")) + ("/" if folder else "")
     return (f"<d:response><d:href>{href}</d:href><d:propstat><d:prop><d:resourcetype>{kind}</d:resourcetype>"
             f"<oc:fileid>{file_id}</oc:fileid></d:prop></d:propstat></d:response>")
 
 
+def file_id(path):
+    return TREE.index(path) + 10
+
+
 @pytest.fixture
 def nextcloud(monkeypatch):
+    """Un faux serveur WebDAV qui, comme Nextcloud, ne liste qu'un niveau à la fois."""
     monkeypatch.setattr(nextcloud_media.settings, "nextcloud_url", "https://cloud.test")
     monkeypatch.setattr(nextcloud_media.settings, "nextcloud_username", "moi")
     monkeypatch.setattr(nextcloud_media.settings, "nextcloud_app_password", "secret")
     requests = []
 
-    def request(method, url, **kwargs):
-        requests.append((method, url, kwargs["auth"]))
-        root = "/remote.php/dav/files/moi/Films/"
+    def handle(request):
+        requests.append((request.method, str(request.url)))
+        assert request.headers["depth"] == "1"
+        folder = unquote(request.url.path).removeprefix(ROOT).strip("/")
+        prefix = f"{folder}/" if folder else ""
+        children = [p for p in TREE if p.startswith(prefix) and p != prefix
+                    and "/" not in p[len(prefix):].rstrip("/")]
         body = ('<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">'
-                + dav_entry(root, 1, folder=True)
-                + dav_entry(root + "Alien.1979.mkv", 2)
-                + dav_entry(root + "Dune%20(2021)/", 3, folder=True)
-                + dav_entry(root + "affiche.jpg", 4)
+                + dav_response(folder, 1, True)
+                + "".join(dav_response(p.rstrip("/"), file_id(p), p.endswith("/")) for p in children)
                 + "</d:multistatus>")
         return httpx.Response(207, content=body.encode())
 
-    monkeypatch.setattr(nextcloud_media.httpx, "request", request)
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        nextcloud_media.httpx, "Client",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handle), **kwargs),
+    )
     return requests
 
 
-@pytest.mark.parametrize("link", ["Films", "https://cloud.test/apps/files/files/1?dir=/Films"])
-def test_nextcloud_folder_is_imported_with_links(client, nextcloud, link):
-    response = client.post("/import/nextcloud", data={"films": link})
+def titles(media_type):
+    return {e["titre"]: e["url"] for e in nextcloud_media.list_folder("Videos", media_type)}
+
+
+def link(path):
+    return f"https://cloud.test/f/{file_id(path)}"
+
+
+def test_whole_tree_is_read(nextcloud):
+    assert titles(models.MediaType.FILM) == {
+        "Alien (1979)": link("Alien.1979.mkv"),  # vidéo à la racine
+        "Dune (2021)": link("Dune (2021)/"),  # le dossier, bonus compris
+        "Solaris (1972)": link("SF/Solaris (1972)/"),  # dossier parent, pas "SF"
+        "Dark": link("Dark/"),  # les saisons sont rattachées à leur série
+    }
+
+
+@pytest.mark.parametrize("folder_link", ["Videos", "https://cloud.test/apps/files/files/1?dir=/Videos"])
+def test_films_and_series_folders_are_imported_with_links(client, nextcloud, folder_link):
+    response = client.post("/import/nextcloud", data={"series": folder_link})
 
     assert response.status_code == 200, response.text
-    assert nextcloud[0][:2] == ("PROPFIND", "https://cloud.test/remote.php/dav/files/moi/Films/")
-    media = {m["titre"]: m["url"] for m in client.get("/api/media/").json()}
-    assert media == {"Alien (1979)": "https://cloud.test/f/2", "Dune (2021)": "https://cloud.test/f/3"}
+    assert nextcloud[0] == ("PROPFIND", "https://cloud.test/remote.php/dav/files/moi/Videos/")
+    media = client.get("/api/media/").json()
+    assert {m["type"] for m in media} == {"serie"}
+    assert {m["titre"] for m in media} >= {"Dark", "Dune (2021)"}
+
+    client.post("/import/nextcloud", data={"series": folder_link})
+    assert len(client.get("/api/media/").json()) == len(media)
 
 
 def test_credentials_never_leave_the_configured_server(client, nextcloud):

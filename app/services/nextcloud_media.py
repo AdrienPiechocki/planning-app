@@ -1,9 +1,11 @@
 """
 Import des films et séries depuis un dossier Nextcloud (WebDAV).
 
-Dans un dossier de films, chaque vidéo ou sous-dossier est un film. Dans un
-dossier de séries, chaque sous-dossier est une série. Chaque élément garde un
-lien qui l'ouvre dans Nextcloud.
+Les films et les séries ont chacun leur dossier, dont toute l'arborescence est
+lue. Une vidéo posée à la racine est un titre ; une vidéo dans un sous-dossier
+compte pour son dossier parent. Les dossiers de saison ou de bonus sont
+traversés : "Dark/Saison 1/e01.mkv" donne la série "Dark". Chaque élément garde
+un lien qui l'ouvre dans Nextcloud.
 """
 import re
 import xml.etree.ElementTree as ET
@@ -16,6 +18,15 @@ from app.config import settings
 
 VIDEO_EXTENSIONS = (".mkv", ".mp4", ".avi", ".mov", ".m4v", ".webm", ".wmv", ".iso", ".ts")
 NS = {"d": "DAV:", "oc": "http://owncloud.org/ns"}
+# Sous-dossiers qui ne sont pas un titre : on remonte au dossier du dessus.
+SEASON_OR_EXTRAS = re.compile(
+    r"^(?:(?:saison|season|s|disc|disque|cd|dvd)[ ._-]*\d{1,3}"
+    r"|specials?|bonus|extras?|featurettes?|sample|subs?)$",
+    re.IGNORECASE,
+)
+# "Dark - Saison 2" -> "Dark"
+SEASON_SUFFIX = re.compile(r"[ ._-]+(?:(?:saison|season)[ ._-]*\d{1,3}|s\d{1,2})$", re.IGNORECASE)
+MAX_FOLDERS = 3000  # garde-fou contre un dossier choisi trop haut
 PROPFIND_BODY = (
     '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">'
     "<d:prop><d:resourcetype/><oc:fileid/></d:prop></d:propfind>"
@@ -72,13 +83,12 @@ def clean_title(filename: str) -> str:
     return name.strip(" -([") or filename
 
 
-def list_folder(link: str, media_type: models.MediaType) -> list[dict]:
-    url, auth, token = _resolve(link)
-    url = url.rstrip("/") + "/"
+def _read_folder(client: httpx.Client, url: str) -> list[dict]:
+    """Le contenu direct d'un dossier : [{"name", "path", "is_folder", "id"}], et le dossier lui-même."""
     try:
-        response = httpx.request(
-            "PROPFIND", url, auth=auth, content=PROPFIND_BODY,
-            headers={"Depth": "1", "Content-Type": "application/xml"}, timeout=30,
+        response = client.request(
+            "PROPFIND", url, content=PROPFIND_BODY,
+            headers={"Depth": "1", "Content-Type": "application/xml"},
         )
     except httpx.HTTPError as exc:
         raise NextcloudFolderError(f"Nextcloud injoignable : {exc}") from exc
@@ -91,29 +101,69 @@ def list_folder(link: str, media_type: models.MediaType) -> list[dict]:
     except ET.ParseError as exc:
         raise NextcloudFolderError("Réponse de Nextcloud illisible.") from exc
 
-    folder_path = unquote(urlsplit(url).path).rstrip("/")
-    base = settings.nextcloud_url.rstrip("/")
-    entries = []
+    nodes = []
     for node in root.findall("d:response", NS):
-        href = unquote(node.findtext("d:href", "", NS)).rstrip("/")
-        name = href.rsplit("/", 1)[-1]
-        if urlsplit(href).path.rstrip("/") == folder_path or not name or name.startswith("."):
-            continue
-        is_folder = node.find(".//d:resourcetype/d:collection", NS) is not None
-        is_video = name.lower().endswith(VIDEO_EXTENSIONS)
-        if not (is_folder or (is_video and media_type == models.MediaType.FILM)):
-            continue
-        file_id = node.findtext(".//oc:fileid", "", NS)
-        if token:
-            link_url = f"{base}/s/{token}"
-        elif file_id:
-            link_url = f"{base}/f/{file_id}"
-        else:
-            link_url = ""
-        entries.append({
-            "external_id": file_id or href,
-            "titre": clean_title(name),
-            "type": media_type,
-            "url": link_url,
+        path = urlsplit(node.findtext("d:href", "", NS)).path.rstrip("/")
+        nodes.append({
+            "name": unquote(path.rsplit("/", 1)[-1]),
+            "path": path,
+            "is_folder": node.find(".//d:resourcetype/d:collection", NS) is not None,
+            "id": node.findtext(".//oc:fileid", "", NS),
         })
-    return entries
+    return nodes
+
+
+def _walk(client: httpx.Client, root_url: str):
+    """
+    Parcourt l'arborescence et produit (vidéo, dossiers parents sous la racine).
+    Un dossier est lu à la fois : Nextcloud refuse en général de tout lister d'un coup.
+    """
+    origin = "{0.scheme}://{0.netloc}".format(urlsplit(root_url))
+    to_read = [(root_url, [])]
+    read = 0
+    while to_read:
+        url, parents = to_read.pop()
+        read += 1
+        if read > MAX_FOLDERS:
+            raise NextcloudFolderError(f"Plus de {MAX_FOLDERS} dossiers : choisis un dossier plus précis.")
+        here = unquote(urlsplit(url).path).rstrip("/")
+        for node in _read_folder(client, url):
+            if unquote(node["path"]) == here or not node["name"] or node["name"].startswith("."):
+                continue
+            if node["is_folder"]:
+                # Seul le chemin est repris : les identifiants restent sur le même serveur.
+                to_read.append((f"{origin}{node['path']}/", [*parents, node]))
+            elif node["name"].lower().endswith(VIDEO_EXTENSIONS):
+                yield node, parents
+
+
+def list_folder(link: str, media_type: models.MediaType) -> list[dict]:
+    url, auth, token = _resolve(link)
+    url = url.rstrip("/") + "/"
+    base = settings.nextcloud_url.rstrip("/")
+    titles: dict[str, dict] = {}
+
+    with httpx.Client(auth=auth, timeout=30) as client:
+        for video, parents in _walk(client, url):
+            folders = list(parents)
+            while len(folders) > 1 and SEASON_OR_EXTRAS.match(folders[-1]["name"]):
+                folders.pop()
+            item = folders[-1] if folders else video
+            if item["path"] in titles:
+                continue
+            title = clean_title(item["name"])
+            if media_type == models.MediaType.SERIE:
+                title = SEASON_SUFFIX.sub("", title) or title
+            if token:
+                link_url = f"{base}/s/{token}"
+            elif item["id"]:
+                link_url = f"{base}/f/{item['id']}"
+            else:
+                link_url = ""
+            titles[item["path"]] = {
+                "external_id": item["id"] or item["path"],
+                "titre": title,
+                "type": media_type,
+                "url": link_url,
+            }
+    return sorted(titles.values(), key=lambda t: t["titre"].casefold())

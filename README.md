@@ -102,9 +102,13 @@ Réimporter met à jour sans créer de doublons.
 - **Jeux (Ludodex)** : envoie `games.db`, ou, si l'application tourne sur la même
   machine, importe-le directement. Par défaut seuls les jeux installés, en cours
   ou favoris sont pris ; les jeux masqués et abandonnés sont ignorés.
-- **Films et séries (Nextcloud)** : donne l'adresse d'un dossier (copiée depuis le
-  navigateur), un lien de partage de ton serveur ou son chemin. Chaque titre garde
-  un lien vers Nextcloud, repris dans le planning et l'agenda.
+- **Films et séries (Nextcloud)** : un dossier pour les films, un autre pour les
+  séries. Donne son adresse (copiée depuis le navigateur), un lien de partage de
+  ton serveur ou son chemin. Toute l'arborescence est lue : une vidéo à la racine
+  donne un titre ; des vidéos dans un sous-dossier donnent un seul titre, au nom
+  de ce dossier. Les dossiers de saison ou de bonus sont rattachés au dossier du
+  dessus. Chaque titre garde un lien vers Nextcloud, repris dans le planning et
+  l'agenda.
 - **Compétences (CV)** : PDF ou texte, lu par Ollama. Tu valides la liste avant
   qu'elle soit enregistrée, et le fichier n'est pas conservé.
 

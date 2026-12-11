@@ -43,10 +43,10 @@
 
   <form method="post" action="/import/nextcloud" class="card" x-data="{ sending: false }" @submit="sending = true">
     <h2>Films et séries depuis Nextcloud</h2>
-    <p class="muted small">Colle l'adresse d'un dossier (copiée depuis le navigateur), un lien de partage, ou simplement son chemin. Films : une vidéo ou un sous-dossier par film. Séries : un sous-dossier par série.</p>
+    <p class="muted small">Un dossier pour les films, un autre pour les séries : colle son adresse (copiée depuis le navigateur), un lien de partage, ou simplement son chemin. Tous les sous-dossiers sont lus : une vidéo seule donne un titre, des vidéos dans un sous-dossier donnent un seul titre au nom de ce dossier (les dossiers de saison sont rattachés à leur série).</p>
     <div class="field"><label for="films">Dossier des films</label><input type="text" id="films" name="films" placeholder="Vidéos/Films"></div>
     <div class="field"><label for="series">Dossier des séries</label><input type="text" id="series" name="series" placeholder="https://cloud.example.com/apps/files/files?dir=/Séries"></div>
-    <button type="submit" class="btn-primary" :disabled="sending">Importer les films et séries</button>
+    <button type="submit" class="btn-primary" :disabled="sending" x-text="sending ? 'Lecture des dossiers…' : 'Importer les films et séries'">Importer les films et séries</button>
   </form>
 
   <form method="post" action="/import/cv" enctype="multipart/form-data" class="card"
