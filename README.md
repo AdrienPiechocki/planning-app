@@ -122,7 +122,7 @@ sorties ; il n'est planifié qu'à ses dates, et un spectacle garde son horaire.
 | `AUTH_USERNAME`, `AUTH_PASSWORD` | vides | Authentification HTTP Basic (obligatoire avec Docker) |
 | `DATABASE_URL` | `sqlite:///./planning.db` | Base de données |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Serveur Ollama |
-| `OLLAMA_MODEL` | `qwen4:35b-a3b` | Modèle utilisé |
+| `OLLAMA_MODEL` | `gemma3n` | Modèle utilisé |
 | `OLLAMA_TIMEOUT_SECONDS` | `600` | Délai maximal d'une génération |
 | `NEXTCLOUD_URL`, `NEXTCLOUD_USERNAME`, `NEXTCLOUD_APP_PASSWORD` | vides | Accès Nextcloud |
 | `NEXTCLOUD_CALENDAR_NAME` | `planning` | Agenda cible (créé s'il n'existe pas) |
@@ -137,10 +137,10 @@ synchronisé.
 
 ### Modèle
 
-`qwen4:35b-a3b` pèse environ 36 Go : il faut une machine avec beaucoup de mémoire
-(idéalement un GPU de 24 Go). Sur une machine plus modeste, choisir un modèle plus
-petit avec `OLLAMA_MODEL`. La forme de la réponse est imposée par un schéma JSON
-(sorties structurées d'Ollama) et le mode « thinking » est désactivé.
+`gemma3n` par défaut (`ollama pull gemma3n`), assez léger pour une machine
+ordinaire. Un autre modèle peut être choisi avec `OLLAMA_MODEL`. La forme de la
+réponse est imposée par un schéma JSON (sorties structurées d'Ollama) et le mode
+« thinking » est désactivé.
 
 Vérifications : `GET /api/ollama/health` et `GET /api/nextcloud/health`.
 

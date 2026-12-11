@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     # Ollama (utilisé plus tard pour la génération)
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "qwen4:35b-a3b"
+    ollama_model: str = "gemma3n"
     ollama_timeout_seconds: int = 600  # un gros modèle sur CPU peut être très lent
 
     # Base de Ludodex, pour l'import en un clic quand l'app tourne sur la même machine

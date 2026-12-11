@@ -84,7 +84,7 @@ def call_ollama(system_prompt: str, user_prompt: str, schema: dict = PROJECT_SCH
         ],
         "format": schema,
         "stream": False,
-        # Qwen4 "réfléchit" par défaut, ce qui consommerait num_predict avant le JSON.
+        # Certains modèles "réfléchissent" par défaut, ce qui consommerait num_predict avant le JSON.
         "think": False,
         "options": {
             "temperature": 0.7,
