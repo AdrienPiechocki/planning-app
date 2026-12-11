@@ -98,6 +98,19 @@ def file_id(path):
     return TREE.index(path) + 10
 
 
+DURATIONS = {  # en minutes
+    "Alien.1979.mkv": 117,
+    "Dune (2021)/dune.mkv": 155,
+    "Dune (2021)/Bonus/making-of.mp4": 12,
+    "SF/Solaris (1972)/partie1.mkv": 80,
+    "SF/Solaris (1972)/partie2.mkv": 87,
+    "Dark/Saison 1/e01.mkv": 52,
+    "Dark/Saison 1/e02.mkv": 48,
+    "Dark/Saison 2/e01.mkv": 55,
+}
+measured = []  # les vidéos dont la durée a été demandée
+
+
 @pytest.fixture
 def nextcloud(monkeypatch):
     """Un faux serveur WebDAV qui, comme Nextcloud, ne liste qu'un niveau à la fois."""
@@ -118,6 +131,14 @@ def nextcloud(monkeypatch):
                 + "".join(dav_response(p.rstrip("/"), file_id(p), p.endswith("/")) for p in children)
                 + "</d:multistatus>")
         return httpx.Response(207, content=body.encode())
+
+    def duration(_client, url, _size):
+        path = unquote(httpx.URL(url).path).removeprefix(ROOT + "/")
+        measured.append(path)
+        return DURATIONS.get(path)
+
+    measured.clear()
+    monkeypatch.setattr(nextcloud_media, "duration_minutes", duration)
 
     real_client = httpx.Client
     monkeypatch.setattr(
@@ -156,6 +177,53 @@ def test_films_and_series_folders_are_imported_with_links(client, nextcloud, fol
 
     client.post("/import/nextcloud", data={"series": folder_link})
     assert len(client.get("/api/media/").json()) == len(media)
+
+
+def durations(client):
+    return {m["titre"]: m["duree_session_minutes"] for m in client.get("/api/media/").json()}
+
+
+def test_film_duration_is_the_real_one(client, nextcloud):
+    client.post("/import/nextcloud", data={"films": "Videos"})
+
+    found = durations(client)
+    assert found["Alien (1979)"] == 117
+    assert found["Dune (2021)"] == 155  # le bonus ne compte pas
+    assert found["Solaris (1972)"] == 167  # les deux parties
+
+
+def test_series_duration_is_one_episode(client, nextcloud):
+    client.post("/import/nextcloud", data={"series": "Videos"})
+    assert durations(client)["Dark"] == 52
+
+
+def test_reimport_fills_defaults_but_keeps_manual_changes(client, nextcloud):
+    client.post("/api/media/", json={"titre": "Alien (1979)", "type": "film"})  # 90 par défaut
+    client.post("/api/media/", json={"titre": "Dune (2021)", "type": "film", "duree_session_minutes": 60})
+
+    client.post("/import/nextcloud", data={"films": "Videos"})
+    assert (durations(client)["Alien (1979)"], durations(client)["Dune (2021)"]) == (117, 60)
+
+    measured.clear()
+    client.post("/import/nextcloud", data={"films": "Videos"})
+    assert "Alien.1979.mkv" not in measured  # déjà connue : pas relue
+
+
+def test_unreadable_duration_is_reported(client, nextcloud, monkeypatch):
+    monkeypatch.setattr(nextcloud_media, "duration_minutes", lambda *_: None)
+    page = client.post("/import/nextcloud", data={"films": "Videos"})
+
+    assert "Durée illisible" in page.text
+    assert set(durations(client).values()) == {90}
+
+
+def test_ludodex_session_length_is_used(client, tmp_path):
+    client.post("/api/media/", json={"titre": "Installé", "type": "jeu_video"})  # ancien import à 90
+
+    upload_ludodex(client, ludodex_db(tmp_path / "games.db", GAMES))
+
+    found = {title.casefold(): minutes for title, minutes in durations(client).items()}
+    assert found == {"installé": 30, "en cours": 45}
 
 
 def test_credentials_never_leave_the_configured_server(client, nextcloud):

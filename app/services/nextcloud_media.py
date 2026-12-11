@@ -6,15 +6,21 @@ lue. Une vidéo posée à la racine est un titre ; une vidéo dans un sous-dossi
 compte pour son dossier parent. Les dossiers de saison ou de bonus sont
 traversés : "Dark/Saison 1/e01.mkv" donne la série "Dark". Chaque élément garde
 un lien qui l'ouvre dans Nextcloud.
+
+La durée de session d'un film est sa durée réelle ; celle d'une série, la durée
+d'un épisode.
 """
 import re
+import statistics
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import httpx
 
 from app import models
 from app.config import settings
+from app.services.video_duration import duration_minutes
 
 VIDEO_EXTENSIONS = (".mkv", ".mp4", ".avi", ".mov", ".m4v", ".webm", ".wmv", ".iso", ".ts")
 NS = {"d": "DAV:", "oc": "http://owncloud.org/ns"}
@@ -26,10 +32,15 @@ SEASON_OR_EXTRAS = re.compile(
 )
 # "Dark - Saison 2" -> "Dark"
 SEASON_SUFFIX = re.compile(r"[ ._-]+(?:(?:saison|season)[ ._-]*\d{1,3}|s\d{1,2})$", re.IGNORECASE)
+EXTRAS = re.compile(r"^(?:bonus|extras?|featurettes?|sample|subs?)$", re.IGNORECASE)
+# Un film découpé en plusieurs fichiers : "partie1", "CD 2"...
+FILM_PART = re.compile(r"(?:part|partie|cd|disc|disque)[ ._-]*\d", re.IGNORECASE)
+EPISODES_SAMPLED = 3
+PARALLEL_READS = 6
 MAX_FOLDERS = 3000  # garde-fou contre un dossier choisi trop haut
 PROPFIND_BODY = (
     '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">'
-    "<d:prop><d:resourcetype/><oc:fileid/></d:prop></d:propfind>"
+    "<d:prop><d:resourcetype/><d:getcontentlength/><oc:fileid/></d:prop></d:propfind>"
 )
 
 
@@ -84,7 +95,7 @@ def clean_title(filename: str) -> str:
 
 
 def _read_folder(client: httpx.Client, url: str) -> list[dict]:
-    """Le contenu direct d'un dossier : [{"name", "path", "is_folder", "id"}], et le dossier lui-même."""
+    """Le contenu direct d'un dossier : [{"name", "path", "is_folder", "id", "size"}], et le dossier lui-même."""
     try:
         response = client.request(
             "PROPFIND", url, content=PROPFIND_BODY,
@@ -109,6 +120,7 @@ def _read_folder(client: httpx.Client, url: str) -> list[dict]:
             "path": path,
             "is_folder": node.find(".//d:resourcetype/d:collection", NS) is not None,
             "id": node.findtext(".//oc:fileid", "", NS),
+            "size": int(node.findtext(".//d:getcontentlength", "", NS) or 0),
         })
     return nodes
 
@@ -137,11 +149,35 @@ def _walk(client: httpx.Client, root_url: str):
                 yield node, parents
 
 
-def list_folder(link: str, media_type: models.MediaType) -> list[dict]:
+def _title_duration(client: httpx.Client, origin: str, videos: list[dict], media_type) -> int | None:
+    """La durée d'une session : le film entier, ou un épisode typique de la série."""
+    def read(video):
+        return duration_minutes(client, origin + video["path"], video["size"])
+
+    main = [v for v in videos if not v["extra"]] or videos
+    main.sort(key=lambda v: v["path"])
+    if media_type == models.MediaType.FILM:
+        if len(main) > 1 and all(FILM_PART.search(v["name"]) for v in main):
+            parts = [read(v) for v in main]
+            return sum(parts) if all(parts) else None
+        return read(max(main, key=lambda v: v["size"]))  # le plus gros fichier est le film
+    # Quelques épisodes répartis sur la série suffisent.
+    step = max(1, len(main) // EPISODES_SAMPLED)
+    found = [d for d in map(read, main[::step][:EPISODES_SAMPLED]) if d]
+    return round(statistics.median(found)) if found else None
+
+
+def list_folder(link: str, media_type: models.MediaType, already_measured: frozenset = frozenset()) -> list[dict]:
+    """
+    Les titres du dossier. La durée n'est pas relue pour les identifiants de
+    `already_measured`, ce qui rend les imports suivants bien plus rapides.
+    """
     url, auth, token = _resolve(link)
     url = url.rstrip("/") + "/"
     base = settings.nextcloud_url.rstrip("/")
+    origin = "{0.scheme}://{0.netloc}".format(urlsplit(url))
     titles: dict[str, dict] = {}
+    videos: dict[str, list[dict]] = {}
 
     with httpx.Client(auth=auth, timeout=30) as client:
         for video, parents in _walk(client, url):
@@ -149,6 +185,8 @@ def list_folder(link: str, media_type: models.MediaType) -> list[dict]:
             while len(folders) > 1 and SEASON_OR_EXTRAS.match(folders[-1]["name"]):
                 folders.pop()
             item = folders[-1] if folders else video
+            extra = any(EXTRAS.match(f["name"]) for f in parents[len(folders):])
+            videos.setdefault(item["path"], []).append({**video, "extra": extra})
             if item["path"] in titles:
                 continue
             title = clean_title(item["name"])
@@ -166,4 +204,10 @@ def list_folder(link: str, media_type: models.MediaType) -> list[dict]:
                 "type": media_type,
                 "url": link_url,
             }
+
+        to_measure = [path for path, t in titles.items() if t["external_id"] not in already_measured]
+        with ThreadPoolExecutor(PARALLEL_READS) as pool:
+            durations = pool.map(lambda path: _title_duration(client, origin, videos[path], media_type), to_measure)
+            for path, minutes in zip(to_measure, durations):
+                titles[path]["duree"] = minutes
     return sorted(titles.values(), key=lambda t: t["titre"].casefold())

@@ -12,7 +12,7 @@ from app import models
 from app.config import settings
 from app.database import get_db
 from app.services import ai, cv, ludodex, nextcloud_media, paris_events
-from app.services.media_import import upsert_media
+from app.services.media_import import DEFAULT_DURATION, upsert_media
 from app.utils import next_monday
 from app.web_templates import templates
 
@@ -81,14 +81,22 @@ def import_nextcloud(
     folders = [(films, models.MediaType.FILM), (series, models.MediaType.SERIE)]
     if not any(link.strip() for link, _ in folders):
         return _import_page(request, error="Indique au moins un dossier.")
+    measured = frozenset(
+        m.external_id for m in db.query(models.MediaItem).filter_by(source="nextcloud")
+        if m.duree_session_minutes != DEFAULT_DURATION
+    )
     try:
         entries = [
             entry for link, media_type in folders if link.strip()
-            for entry in nextcloud_media.list_folder(link, media_type)
+            for entry in nextcloud_media.list_folder(link, media_type, measured)
         ]
     except nextcloud_media.NextcloudFolderError as exc:
         return _import_page(request, error=str(exc))
-    return _import_page(request, success=f"Films et séries : {_report(*upsert_media(db, 'nextcloud', entries))}")
+    message = f"Films et séries : {_report(*upsert_media(db, 'nextcloud', entries))}"
+    unread = sum(1 for e in entries if "duree" in e and not e["duree"])
+    if unread:
+        message += f" Durée illisible pour {unread} titre(s), laissée telle quelle."
+    return _import_page(request, success=message)
 
 
 # ---------- Compétences depuis un CV ----------

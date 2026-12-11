@@ -99,6 +99,12 @@ automatiques.
 
 Réimporter met à jour sans créer de doublons.
 
+La durée de session est renseignée à l'import : durée réelle pour un film, durée
+d'un épisode pour une série (lue dans les en-têtes des vidéos, sans les
+télécharger), durée de session de Ludodex pour un jeu. Une durée que tu as
+modifiée à la main n'est pas écrasée, sauf par une valeur que tu as réglée dans
+Ludodex.
+
 - **Jeux (Ludodex)** : envoie `games.db`, ou, si l'application tourne sur la même
   machine, importe-le directement. Par défaut seuls les jeux installés, en cours
   ou favoris sont pris ; les jeux masqués et abandonnés sont ignorés.
@@ -222,6 +228,7 @@ app/
 │   ├── outings.py           # choix et placement des sorties
 │   ├── paris_events.py      # agenda « Que faire à Paris »
 │   ├── ludodex.py, nextcloud_media.py, cv.py  # imports
+│   ├── video_duration.py    # durée d'une vidéo distante
 │   ├── selection.py         # choix des sujets de la semaine
 │   ├── ai.py                # idée de projet via Ollama
 │   ├── assembly.py          # répartition sur les créneaux libres

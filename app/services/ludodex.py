@@ -10,7 +10,7 @@ STATUSES = {
     "backlog": models.MediaStatus.A_FAIRE,
     "pause": models.MediaStatus.A_FAIRE,
 }
-LUDODEX_DEFAULT_SESSION = 30  # valeur par défaut de Ludodex, donc pas un choix de l'utilisateur
+LUDODEX_DEFAULT_SESSION = 30
 
 
 class LudodexError(Exception):
@@ -46,7 +46,9 @@ def read_games(path: Path, everything: bool = False) -> list[dict]:
             "titre": row["name"],
             "type": models.MediaType.JEU_VIDEO,
             "statut": status,
-            "duree": session if session and session != LUDODEX_DEFAULT_SESSION else None,
+            "duree": session or None,
+            # Une valeur différente du défaut a été réglée à la main : elle fait foi.
+            "duree_choisie": bool(session) and session != LUDODEX_DEFAULT_SESSION,
         }
         # Un même jeu possédé sur plusieurs boutiques n'est importé qu'une fois.
         key = row["name"].casefold()
