@@ -163,6 +163,8 @@ class WeeklyInput(Base):
     # "HH:MM" ; vide = les valeurs de la configuration
     heure_lever = Column(String(5), nullable=True)
     heure_coucher = Column(String(5), nullable=True)
+    # {"dejeuner": ["12:30", "13:30"], ...} ; vide = les pauses de la configuration
+    pauses = Column(Text, nullable=True)
 
     notes_jeu = Column(Text, default="")
     notes_film_serie = Column(Text, default="")

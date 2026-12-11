@@ -8,6 +8,7 @@ from typing import Optional
 from app.config import settings
 
 CATEGORIES = ("jeu", "film_serie", "projet_dev")
+MEALS = (("petit_dejeuner", "Petit-déjeuner"), ("dejeuner", "Déjeuner"), ("gouter", "Goûter"), ("diner", "Dîner"))
 WEEKDAY_NAMES = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 # Moment d'un créneau libre, d'après son heure de début : [début, fin[
 MOMENTS = {
@@ -21,30 +22,34 @@ BLOCK_TARGET_MINUTES = 90
 BLOCK_MIN_MINUTES = 30
 
 
-def compute_pause_slots(weekdays: list[date]) -> list[dict]:
-    """
-    Construit les créneaux de pause fixes (repas/coupures) pour chaque jour de la
-    semaine, à partir de settings.pause_times. Ces créneaux ne sont PAS créés comme
-    PlanningBlock (ce n'est pas une "activité"), mais servent de créneaux occupés
-    à ne jamais utiliser lors de l'assemblage.
-    """
-    pauses = []
+def default_pauses() -> dict[str, list[str]]:
+    """Les pauses de la configuration, rangées par repas d'après leur heure."""
+    pauses = {}
     duration = timedelta(minutes=settings.pause_duration_minutes)
     for raw_time in settings.pause_times.split(","):
-        raw_time = raw_time.strip()
-        if not raw_time:
+        start = parse_time(raw_time.strip())
+        if start is None:
             continue
-        h, m = raw_time.split(":")
-        start = time_cls(hour=int(h), minute=int(m))
-        end_dt = datetime.combine(date.today(), start) + duration
-        for jour in weekdays:
-            pauses.append({
-                "jour": jour.isoformat(),
-                "heure_debut": start.strftime("%H:%M"),
-                "heure_fin": end_dt.strftime("%H:%M"),
-                "titre": "Pause (repas/coupure)",
-            })
+        meal = ("petit_dejeuner" if start.hour < 11 else "dejeuner" if start.hour < 15
+                else "gouter" if start.hour < 18 else "diner")
+        end = datetime.combine(date.today(), start) + duration
+        pauses[meal] = [start.strftime("%H:%M"), end.strftime("%H:%M")]
     return pauses
+
+
+def compute_pause_slots(weekdays: list[date], pauses: Optional[dict] = None) -> list[dict]:
+    """
+    Les créneaux de pause (repas/coupures) de chaque jour : ceux de `pauses`
+    ({repas: [début, fin]}), sinon ceux de la configuration. Ils ne sont PAS créés
+    comme PlanningBlock (ce n'est pas une "activité"), mais servent de créneaux
+    occupés à ne jamais utiliser lors de l'assemblage.
+    """
+    pauses = default_pauses() if pauses is None else pauses
+    return [
+        {"jour": jour.isoformat(), "heure_debut": start, "heure_fin": end, "titre": "Pause (repas/coupure)"}
+        for start, end in sorted(pauses.values())
+        for jour in weekdays
+    ]
 
 
 def parse_time(value: Optional[str]) -> Optional[time_cls]:

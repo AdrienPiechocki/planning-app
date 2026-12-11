@@ -16,7 +16,9 @@ from sqlalchemy.orm import Session
 from app import models
 from app.config import settings
 from app.services import ai, genre_match, skill_match, task_match, title_match
-from app.services.assembly import CATEGORIES, MOMENTS, WEEKDAY_NAMES, parse_time
+from app.services.assembly import (
+    CATEGORIES, MOMENTS, WEEKDAY_NAMES, default_pauses, parse_time,
+)
 from app.utils import week_dates
 
 DEFAULT_SHARES = {"jeu": 35, "film_serie": 25, "projet_dev": 40}
@@ -107,6 +109,17 @@ def default_hours(db: Session) -> tuple[str, str]:
         .first()
     )
     return (last.heure_lever, last.heure_coucher) if last else (settings.day_start_time, settings.day_end_time)
+
+
+def last_pauses(db: Session) -> dict:
+    """Les pauses utilisées la dernière fois, sinon celles de la configuration."""
+    last = (
+        db.query(models.WeeklyInput)
+        .filter(models.WeeklyInput.pauses.isnot(None))
+        .order_by(models.WeeklyInput.id.desc())
+        .first()
+    )
+    return json.loads(last.pauses) if last else default_pauses()
 
 
 def clean_shares(raw, fallback: dict) -> dict:
@@ -223,7 +236,7 @@ def _list(value) -> list:
 
 def create_week(
     db: Session, semaine_du: date, message: str, shares: dict, outing_count: int = 0,
-    hours: tuple[str, str] | None = None,
+    hours: tuple[str, str] | None = None, pauses: dict | None = None,
 ) -> models.WeeklyInput:
     """
     Enregistre la semaine à planifier. Sans message, aucun appel à l'IA : tous les
@@ -231,6 +244,7 @@ def create_week(
     """
     message = message.strip()
     lever, coucher = hours or default_hours(db)
+    pauses = last_pauses(db) if pauses is None else pauses
     understood = interpret(db, message, shares, outing_count) if message else {}
     shares = clean_shares(understood.get("repartition"), shares)
     resume = str(understood.get("resume") or "").strip()
@@ -347,6 +361,7 @@ def create_week(
         taches=json.dumps(tasks, ensure_ascii=False),
         heure_lever=lever,
         heure_coucher=coucher,
+        pauses=json.dumps(pauses),
         repartition=json.dumps(shares),
         preferences=json.dumps(preferences),
         inclure_weekend=include_weekend,

@@ -41,6 +41,20 @@
         <input type="time" id="heure_coucher" name="heure_coucher" value="{{ hours[1] }}" required>
       </div>
     </div>
+    <h3 style="margin: 1.25rem 0 0.25rem;">Pauses repas</h3>
+    <p class="muted small">Rien n'est programmé pendant ces pauses. Laisse un repas vide pour ne pas en réserver.</p>
+    {% for meal, label in meals %}
+    <div class="field-row">
+      <div class="field">
+        <label for="pause_{{ meal }}_debut">{{ label }} : de</label>
+        <input type="time" id="pause_{{ meal }}_debut" name="pause_{{ meal }}_debut" value="{{ pauses[meal][0] if meal in pauses else '' }}">
+      </div>
+      <div class="field">
+        <label for="pause_{{ meal }}_fin">à</label>
+        <input type="time" id="pause_{{ meal }}_fin" name="pause_{{ meal }}_fin" value="{{ pauses[meal][1] if meal in pauses else '' }}">
+      </div>
+    </div>
+    {% endfor %}
   </div>
 
   <div class="card" style="margin-bottom: 1.25rem;">

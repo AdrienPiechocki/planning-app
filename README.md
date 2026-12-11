@@ -85,7 +85,7 @@ Sur un planning validé :
 4. **Idée de projet** (`ai.py`) : Ollama rédige un titre et une description, en
    évitant les 20 derniers projets proposés.
 5. **Assemblage** (`assembly.py`) : les créneaux libres entre ton lever et ton
-   coucher (réglés dans le formulaire de la semaine), hors pauses, sont remplis selon la répartition. Les moments
+   coucher, hors pauses repas (tous réglés dans le formulaire de la semaine), sont remplis selon la répartition. Les moments
    demandés sont servis en premier. Un film n'est programmé qu'une fois, et le
    nombre de séances restantes d'une série ou d'un jeu est respecté : la
    répartition obtenue peut donc s'écarter de la cible.

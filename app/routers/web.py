@@ -15,7 +15,7 @@ from app.services.planning_service import (
     choose_project, generate_planning as generate_planning_service, regenerate_llm_blocks, regenerate_project,
 )
 from app.services import interests
-from app.services.assembly import parse_time
+from app.services.assembly import MEALS, parse_time
 from app.services import ai, briefing, nextcloud_service
 
 router = APIRouter(include_in_schema=False)
@@ -48,7 +48,7 @@ SHARE_LABELS = [("jeu", "Jeux"), ("film_serie", "Films & séries"), ("projet_dev
 
 def _semaine_page(request: Request, db: Session, *, semaine_du: str, message: str = "",
                   shares: dict | None = None, outing_count: int | None = None,
-                  hours: tuple[str, str] | None = None, error: str | None = None):
+                  hours: tuple[str, str] | None = None, pauses: dict | None = None, error: str | None = None):
     recent_inputs = (
         db.query(models.WeeklyInput).order_by(models.WeeklyInput.semaine_du.desc()).limit(5).all()
     )
@@ -59,10 +59,28 @@ def _semaine_page(request: Request, db: Session, *, semaine_du: str, message: st
         "shares": shares or briefing.default_shares(db),
         "share_labels": SHARE_LABELS,
         "hours": hours or briefing.default_hours(db),
+        "meals": MEALS,
+        "pauses": briefing.last_pauses(db) if pauses is None else pauses,
         "outing_count": briefing.default_outing_count(db) if outing_count is None else outing_count,
         "error": error,
         "recent_inputs": recent_inputs,
     }, status_code=503 if error else 200)
+
+
+def _pauses_from_form(form) -> dict | None:
+    """
+    Les pauses saisies ; un repas sans horaires complets (ou qui finit avant de
+    commencer) est ignoré. None si le formulaire n'en parle pas du tout.
+    """
+    if not any(f"pause_{meal}_debut" in form for meal, _ in MEALS):
+        return None
+    pauses = {}
+    for meal, _ in MEALS:
+        start = parse_time(form.get(f"pause_{meal}_debut"))
+        end = parse_time(form.get(f"pause_{meal}_fin"))
+        if start and end and end > start:
+            pauses[meal] = [start.strftime("%H:%M"), end.strftime("%H:%M")]
+    return pauses
 
 
 @router.get("/semaine", response_class=HTMLResponse)
@@ -90,17 +108,20 @@ async def semaine_submit(request: Request, db: Session = Depends(get_db)):
     if parse_time(form.get("heure_coucher")):
         coucher = form["heure_coucher"][:5]
     hours = (lever, coucher)
+    pauses = _pauses_from_form(form)
+    if pauses is None:
+        pauses = briefing.last_pauses(db)
 
     # Les appels à Ollama sont bloquants et longs : hors de la boucle d'événements,
     # pour que le reste de l'application continue de répondre.
     try:
         weekly_input = await run_in_threadpool(
-            briefing.create_week, db, semaine_du, message, shares, outing_count, hours,
+            briefing.create_week, db, semaine_du, message, shares, outing_count, hours, pauses,
         )
     except ai.OllamaError as exc:
         # Rien n'est enregistré, et le message reste dans le formulaire.
         return _semaine_page(request, db, semaine_du=semaine_du.isoformat(),
-                             message=message, shares=shares, outing_count=outing_count, hours=hours,
+                             message=message, shares=shares, outing_count=outing_count, hours=hours, pauses=pauses,
                              error=str(exc))
     planning = await run_in_threadpool(generate_planning_service, db, weekly_input)
 

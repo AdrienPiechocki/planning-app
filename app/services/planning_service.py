@@ -39,6 +39,11 @@ def _days(weekly_input: models.WeeklyInput) -> list[date]:
     return week_dates(weekly_input.semaine_du, weekly_input.inclure_weekend)
 
 
+def _pause_slots(weekly_input: models.WeeklyInput) -> list[dict]:
+    pauses = json.loads(weekly_input.pauses) if weekly_input.pauses else None
+    return compute_pause_slots(_days(weekly_input), pauses)
+
+
 def _occupied_slot(jour: date, debut, fin, titre: str) -> dict:
     return {"jour": jour.isoformat(), "heure_debut": debut.strftime("%H:%M"),
             "heure_fin": fin.strftime("%H:%M"), "titre": titre}
@@ -101,7 +106,7 @@ def insert_deterministic_blocks(
         ))
 
     tasks = place_tasks(
-        days, _occupied_by_blocks(created) + compute_pause_slots(days),
+        days, _occupied_by_blocks(created) + _pause_slots(weekly_input),
         json.loads(weekly_input.taches or "[]"),
         day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher),
     )
@@ -240,7 +245,7 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
     outings = select_outings(db, json.loads(weekly_input.sortie_ids or "[]"), weekly_input.nombre_sorties, days)
     bounds = day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher)
     outing_blocks, unplaced = place_outings(days, imperatives, outings, preferences, bounds)
-    occupied = imperatives + outing_blocks + compute_pause_slots(days)
+    occupied = imperatives + outing_blocks + _pause_slots(weekly_input)
 
     subjects = select_weekly_subjects(db, weekly_input)
     shares = json.loads(weekly_input.repartition) if weekly_input.repartition else None
@@ -345,7 +350,7 @@ def regenerate_project(db: Session, planning: models.GeneratedPlanning) -> model
     else:
         # Aucun créneau dev (échec précédent) : on utilise le temps encore libre.
         days = _days(weekly_input)
-        occupied = _occupied_by_blocks(planning.blocks) + compute_pause_slots(days)
+        occupied = _occupied_by_blocks(planning.blocks) + _pause_slots(weekly_input)
         blocks = assemble_weekly_blocks(
             days, occupied, {"projet_dev": [_project_activity(project)]},
             bounds=day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher),
