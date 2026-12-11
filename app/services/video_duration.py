@@ -3,6 +3,10 @@ Durée d'une vidéo distante, sans la télécharger.
 
 MediaInfo n'a besoin que des en-têtes (parfois placés en fin de fichier) : on les
 lui donne par morceaux, avec des requêtes HTTP « Range ».
+
+La taille annoncée par Nextcloud dans la liste d'un dossier n'est pas fiable :
+elle peut valoir 0 tant que le fichier n'a jamais été lu (stockage externe, par
+exemple). La réponse à une lecture partielle donne alors la vraie taille.
 """
 import io
 
@@ -20,6 +24,9 @@ class _RemoteFile(io.RawIOBase):
         self._client, self._url, self._size = client, url, size
         self._position = 0
         self._chunks: dict[int, bytes] = {}
+        if size <= 0:
+            self._size = 0  # inconnue : la première lecture la donnera
+            self._chunk(0)
 
     def readable(self):
         return True
@@ -40,11 +47,13 @@ class _RemoteFile(io.RawIOBase):
             if len(self._chunks) * CHUNK >= MAX_DOWNLOAD:
                 raise OSError("durée introuvable dans les en-têtes")
             first = index * CHUNK
-            last = min(first + CHUNK, self._size) - 1
+            last = (min(first + CHUNK, self._size) if self._size else first + CHUNK) - 1
             # Lecture en flux : un serveur qui ignore « Range » ne doit pas envoyer tout le film.
             with self._client.stream("GET", self._url, headers={"Range": f"bytes={first}-{last}"}) as response:
                 if response.status_code != 206:
                     raise OSError(f"lecture partielle refusée (HTTP {response.status_code})")
+                if not self._size:  # "bytes 0-262143/418249517"
+                    self._size = int(response.headers.get("content-range", "").rpartition("/")[2])
                 self._chunks[index] = response.read()
         return self._chunks[index]
 
@@ -62,9 +71,7 @@ class _RemoteFile(io.RawIOBase):
 
 
 def duration_minutes(client: httpx.Client, url: str, size: int) -> int | None:
-    """La durée en minutes, ou None si elle ne peut pas être lue."""
-    if size <= 0:
-        return None
+    """La durée en minutes, ou None si elle ne peut pas être lue. `size` vaut 0 si elle est inconnue."""
     try:
         info = MediaInfo.parse(_RemoteFile(client, url, size), parse_speed=0)
         milliseconds = next((float(t.duration) for t in info.general_tracks if t.duration), 0)
