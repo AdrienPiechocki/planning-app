@@ -205,6 +205,14 @@ def _has_sessions_left(activities: list[dict], session_counts: dict[str, int]) -
     )
 
 
+def _fits(activity: dict, remaining: float, slot_started: bool) -> bool:
+    """
+    Un épisode ou un film n'est écourté que s'il n'entre dans le créneau d'aucune
+    façon : on n'en case pas un bout dans ce qui reste après une autre séance.
+    """
+    return not (slot_started and activity.get("entier") and (activity.get("duree_minutes") or 0) > remaining)
+
+
 def assemble_weekly_blocks(
     weekdays: list[date],
     occupied: list[dict],
@@ -259,8 +267,10 @@ def assemble_weekly_blocks(
 
         while (end_dt - cursor).total_seconds() / 60 >= BLOCK_MIN_MINUTES:
             remaining = (end_dt - cursor).total_seconds() / 60
+            started = cursor.time() != interval_start
+            usable = {c: [a for a in group if _fits(a, remaining, started)] for c, group in groups.items()}
             if weighted:
-                available = [c for c in groups if _has_sessions_left(groups[c], session_counts)]
+                available = [c for c in groups if _has_sessions_left(usable[c], session_counts)]
                 if not available:
                     break
                 category = preferred.get((jour, interval_start))
@@ -269,11 +279,14 @@ def assemble_weekly_blocks(
                     total_time = sum(assigned[c] for c in available) + remaining
                     category = max(available, key=lambda c: weights[c] / total_weight * total_time - assigned[c])
                 activity, rotations[category] = _pick_next_available(
-                    groups[category], rotations[category], session_counts, remaining,
+                    usable[category], rotations[category], session_counts, remaining,
                 )
             else:
                 category = None
-                activity, rotation = _pick_next_available(everything, rotation, session_counts, remaining)
+                candidates = [a for a in everything if _fits(a, remaining, started)]
+                if not candidates:
+                    break
+                activity, rotation = _pick_next_available(candidates, rotation, session_counts, remaining)
             if activity is None:
                 break  # toutes les activités ont atteint leur plafond
 
@@ -287,7 +300,10 @@ def assemble_weekly_blocks(
                 cap is None or session_counts.get(titre, 0) < cap
             ):
                 left = (end_dt - cursor).total_seconds() / 60
-                cursor += timedelta(minutes=_next_block_length(left, target, allow_absorb=(cap != 1)))
+                if cursor > run_start and not _fits(activity, left, True):
+                    break
+                whole = activity.get("entier") or cap == 1
+                cursor += timedelta(minutes=_next_block_length(left, target, allow_absorb=not whole))
                 session_counts[titre] = session_counts.get(titre, 0) + 1
 
             if cursor == run_start:

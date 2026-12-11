@@ -75,6 +75,7 @@ class ProjectStatus(str, enum.Enum):
     EN_COURS = "en_cours"
     TERMINE = "termine"
     ECARTE = "ecarte"  # remplacé par une autre idée, ou pas retenu
+    ALTERNATIVE = "alternative"  # proposée en plus de l'idée retenue, au choix
 
 
 class RecurringConstraint(Base):
@@ -228,6 +229,14 @@ class SyncLog(Base):
     succes = Column(Boolean, default=False)
     message = Column(Text, default="")
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Setting(Base):
+    """Un réglage saisi dans l'interface."""
+    __tablename__ = "settings"
+
+    cle = Column(String(50), primary_key=True)
+    valeur = Column(Text, nullable=False, default="")
 
 
 class ProjectIdea(Base):

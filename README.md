@@ -6,6 +6,12 @@ un agenda Nextcloud. Tu décris ta semaine en quelques phrases ; une IA locale
 (Ollama) les comprend et propose l'idée de projet de développement. Le placement
 dans l'agenda est calculé par un algorithme.
 
+## Idées de projet
+
+À chaque planning, l'IA propose trois idées : la première est placée, les deux
+autres se choisissent en un clic. Elles partent de tes centres d'intérêt, à
+renseigner sur la page « Projets ».
+
 ## Démarrage rapide
 
 ```bash
@@ -105,7 +111,8 @@ automatiques.
 Réimporter met à jour sans créer de doublons.
 
 La durée de session est renseignée à l'import : durée réelle pour un film, durée
-d'un épisode pour une série (lue dans les en-têtes des vidéos, sans les
+d'un épisode pour une série (avec son nombre d'épisodes, pour ne pas programmer
+plus que ce qu'il y a à regarder) (lue dans les en-têtes des vidéos, sans les
 télécharger), durée de session de Ludodex pour un jeu. Une durée que tu as
 modifiée à la main n'est pas écrasée, sauf par une valeur que tu as réglée dans
 Ludodex.

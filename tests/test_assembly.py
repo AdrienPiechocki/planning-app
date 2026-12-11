@@ -1,5 +1,5 @@
 """L'algorithme de répartition des activités sur la semaine."""
-from datetime import date, time
+from datetime import date, timedelta, time
 
 import pytest
 
@@ -79,3 +79,16 @@ def test_pauses_follow_settings(monkeypatch):
     monkeypatch.setattr(assembly.settings, "pause_duration_minutes", 30)
     assert [(p["heure_debut"], p["heure_fin"]) for p in assembly.compute_pause_slots([MONDAY])] == [("12:30", "13:00")]
     assert assembly._compute_free_intervals(MONDAY, {}) == [(time(10, 0), time(14, 0))]
+
+
+def test_series_gets_whole_episodes_and_no_more_than_it_has():
+    series = {**activity("Série"), "duree_minutes": 24, "max_sessions": 13, "entier": True}
+
+    blocks = assembly.assemble_weekly_blocks([MONDAY, MONDAY + timedelta(days=1), MONDAY + timedelta(days=2)], [], {"film_serie": [series]})
+
+    minutes = [
+        (int(b["heure_fin"][:2]) - int(b["heure_debut"][:2])) * 60 + int(b["heure_fin"][3:]) - int(b["heure_debut"][3:])
+        for b in blocks
+    ]
+    assert all(m % 24 == 0 for m in minutes)
+    assert sum(minutes) == 13 * 24

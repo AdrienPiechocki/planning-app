@@ -16,7 +16,9 @@ from app.services.title_match import plain
 
 logger = logging.getLogger(__name__)
 
-PROJECT_SCHEMA = {
+IDEAS = 3  # nombre d'idées de projet proposées au choix
+
+_IDEA = {
     "type": "object",
     "properties": {
         "titre": {"type": "string"},
@@ -24,39 +26,34 @@ PROJECT_SCHEMA = {
     },
     "required": ["titre", "description"],
 }
+PROJECT_SCHEMA = {
+    "type": "object",
+    "properties": {"idees": {"type": "array", "items": _IDEA, "minItems": IDEAS, "maxItems": IDEAS}},
+    "required": ["idees"],
+}
 
-DEV_SYSTEM_PROMPT = """Tu proposes UNE idée de projet de développement original et concret, \
-adaptée au(x) sujet(s) et niveau(x) indiqués par l'utilisateur. \
-Si plusieurs sujets sont donnés, propose UNE SEULE idée de projet qui les combine ou \
-les articule ensemble, plutôt qu'une idée par sujet.
+DEV_SYSTEM_PROMPT = """Tu proposes TROIS idées de projet de développement, nettement différentes les \
+unes des autres, avec le(s) sujet(s) technique(s) indiqués par l'utilisateur. \
+Si plusieurs sujets sont donnés, chaque idée les combine.
 
-Si le message utilisateur contient une idée précise donnée par l'utilisateur, tu DOIS reprendre \
-cette idée telle quelle (reformulée en titre/description), et NE PAS proposer autre chose à la place. \
-Ne propose une idée de ton cru que si aucune idée précise n'est donnée.
+Chaque idée doit être un outil que l'utilisateur aurait vraiment envie d'utiliser, en lien avec ses \
+centres d'intérêt, et qui résout un problème précis. Évite les exercices d'école : liste de tâches, \
+flashcards, calculatrice, application météo, carnet ou gestionnaire où l'on saisit des fiches à la main.
 
-Voici comment tu dois considérer les différents niveaux :
-- Débutant : propose un projet simple pour apprendre la techno du sujet
-- Intermédiaire : propose un projet complet permettant d'approfondir les connaissances sur le sujet
-- Avancé : propose un projet complexe qui met au défi les compétences sur le sujet
+Si le message utilisateur contient une idée précise, les trois propositions DOIVENT réaliser cette idée, \
+chacune d'une manière différente.
 
-Réponds avec un objet JSON contenant :
-- "titre" : nom court du projet (ex: "Rust - petit client TUI").
-- "description" : 2 à 3 phrases décrivant concrètement le projet.
+Adapte l'ampleur au niveau :
+- Débutant : une première version réalisable en quelques séances, mais déjà utile
+- Intermédiaire : un projet complet qui approfondit le sujet
+- Avancé : un projet complexe qui met les compétences au défi
 
-Ne donne jamais de description de projet trop générique. Sois précis.
-Exemple pour du Rust, niveau débutant :
-{"titre": "Rust - petit client TUI", "description": "Développer une application avec une interface dans le terminal en Rust pour consulter la météo avec l'API Open-Meteo."}
+Réponds avec un objet JSON {"idees": [...]} contenant trois objets avec :
+- "titre" : nom court du projet.
+- "description" : 2 à 3 phrases concrètes : ce que fait l'outil et à quoi il te sert.
+Écris en français, en tutoyant l'utilisateur.
 """
 
-
-# Un petit modèle retombe toujours sur les mêmes idées : on lui impose un univers.
-DOMAINS = [
-    "la musique", "la cuisine", "le sport", "les jeux de société", "la photo", "l'astronomie",
-    "le jardinage", "la lecture", "les transports", "la météo", "le budget personnel",
-    "la domotique", "la cartographie", "l'apprentissage des langues", "le dessin",
-    "la sauvegarde de fichiers", "la surveillance d'un serveur", "la randonnée",
-    "les films et séries", "les jeux vidéo rétro",
-]
 ATTEMPTS = 3
 # Les mots qu'on retrouve dans n'importe quel titre : ils ne rendent pas deux idées semblables.
 COMMON_WORDS = set("""
@@ -72,7 +69,8 @@ class OllamaError(Exception):
 
 
 def build_dev_prompt(
-    skills: list["models.SkillGoal"], notes_libres: str = "", deja_proposes: list[str] = (), domaine: str = "",
+    skills: list["models.SkillGoal"], notes_libres: str = "", deja_proposes: list[str] = (),
+    interets: list[str] = (),
 ) -> str:
     lines = []
     if len(skills) == 1:
@@ -91,9 +89,12 @@ def build_dev_prompt(
     if deja_proposes:
         lines.append("Projets déjà proposés, à ne pas reproposer (même sous un autre nom) :")
         lines.extend(f"- {titre}" for titre in deja_proposes)
-    if domaine:
-        lines.append(f"Le projet doit porter sur ce thème : {domaine}.")
-    lines.append("Propose une idée de projet concret et réalisable à ce niveau.")
+    if interets:
+        lines.append("Centres d'intérêt de l'utilisateur :")
+        # Mélangés, pour que ce ne soit pas toujours le premier qui inspire.
+        lines.extend(f"- {i}" for i in random.sample(list(interets), len(interets)))
+    lines.append("Propose trois idées de projet concrètes, chacune liée à un centre d'intérêt différent."
+                 if interets else "Propose trois idées de projet concrètes.")
     return "\n".join(lines)
 
 
@@ -150,6 +151,18 @@ def parse_project(raw_content: str) -> dict:
     }
 
 
+def parse_projects(raw_content: str) -> list[dict]:
+    """Les idées exploitables de la réponse d'Ollama."""
+    try:
+        ideas = json.loads(raw_content)["idees"]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return [parse_project(raw_content)]  # une seule idée, ou une réponse à signaler
+    found = [parse_project(json.dumps(i)) for i in ideas if isinstance(i, dict) and str(i.get("titre") or "").strip()]
+    if not found:
+        raise OllamaError(f"Réponse Ollama sans idée de projet: {raw_content[:500]}")
+    return found[:IDEAS]
+
+
 def is_similar(title: str, previous: list[str], ignored: str = "") -> bool:
     """Le titre reprend-il un mot marquant d'un titre déjà proposé ?"""
     def keywords(text):
@@ -160,29 +173,36 @@ def is_similar(title: str, previous: list[str], ignored: str = "") -> bool:
     return any(found & keywords(other) for other in previous)
 
 
-def generate_project(
+def generate_projects(
     skills: list["models.SkillGoal"], notes_libres: str = "", deja_proposes: list[str] = (),
-    exiger_nouveau: bool = False,
-) -> dict | None:
+    interets: list[str] = (), exiger_nouveau: bool = False,
+) -> list[dict]:
     """
-    Retourne une idée de projet, ou None si Ollama échoue : on ne fait pas
-    planter la génération de la semaine pour autant.
+    Retourne jusqu'à trois idées de projet, ou une liste vide si Ollama échoue :
+    on ne fait pas planter la génération de la semaine pour autant.
 
-    Sans idée imposée par l'utilisateur, une proposition proche d'une précédente
-    est refusée et redemandée sur un autre thème. Si aucune n'est assez
-    différente, retourne None avec `exiger_nouveau`, la dernière sinon.
+    Sans idée imposée par l'utilisateur, les propositions proches d'une
+    précédente sont écartées, et redemandées s'il n'en reste aucune. Après
+    plusieurs essais, liste vide avec `exiger_nouveau`, sinon les dernières.
     """
     imposed = bool(notes_libres.strip())
-    names = " ".join(s.nom for s in skills)
-    project = None
-    for domaine in random.sample(DOMAINS, ATTEMPTS):
-        prompt = build_dev_prompt(skills, notes_libres, deja_proposes, "" if imposed else domaine)
+    # Les technos et les centres d'intérêt reviennent forcément d'une idée à l'autre.
+    expected = " ".join([*(s.nom for s in skills), *interets])
+    ideas: list[dict] = []
+    for _attempt in range(ATTEMPTS):
+        prompt = build_dev_prompt(skills, notes_libres, deja_proposes, () if imposed else interets)
         try:
-            project = parse_project(call_ollama(DEV_SYSTEM_PROMPT, prompt))
+            ideas = parse_projects(call_ollama(DEV_SYSTEM_PROMPT, prompt))
         except OllamaError as exc:
             logger.warning("Génération du projet dev échouée: %s", exc)
-            return None
-        if imposed or not is_similar(project["titre"], deja_proposes, names):
-            return project
-        logger.info("Idée trop proche d'une précédente, nouvel essai: %s", project["titre"])
-    return None if exiger_nouveau else project
+            return []
+        if imposed:
+            return ideas
+        new: list[dict] = []
+        for idea in ideas:
+            if not is_similar(idea["titre"], [*deja_proposes, *(i["titre"] for i in new)], expected):
+                new.append(idea)
+        if new:
+            return new
+        logger.info("Idées trop proches des précédentes, nouvel essai")
+    return [] if exiger_nouveau else ideas

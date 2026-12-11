@@ -45,8 +45,8 @@
     <form method="post" action="/planning/{{ planning.id }}/regenerate" onsubmit="return confirm('Régénérer les loisirs et le projet dev ? Les impératifs restent inchangés.');">
       <button type="submit" class="btn">↻ Tout régénérer</button>
     </form>
-    <form method="post" action="/planning/{{ planning.id }}/regenerate-project" onsubmit="return confirm('Proposer une autre idée de projet dev ? Le reste du planning ne change pas.');">
-      <button type="submit" class="btn">↻ Autre idée de projet</button>
+    <form method="post" action="/planning/{{ planning.id }}/regenerate-project" onsubmit="return confirm('Proposer d\'autres idées de projet dev ? Le reste du planning ne change pas.');">
+      <button type="submit" class="btn">↻ Autres idées de projet</button>
     </form>
     <form method="post" action="/planning/{{ planning.id }}/validate" onsubmit="return confirm('Valider ce planning ? Il sera synchronisé sur Nextcloud et ne sera plus modifiable.');">
       <button type="submit" class="btn-primary">Valider et synchroniser →</button>
@@ -76,6 +76,19 @@
     {% for label, h in hours %}{{ label }} : <strong>{{ '%g'|format(h) }} h</strong>{% if not loop.last %} · {% endif %}{% endfor %}
   </div>
 </div>
+
+{% set alternatives = planning.project_ideas|selectattr('statut', 'equalto', 'alternative')|list %}
+{% if alternatives and planning.statut.value != 'valide' %}
+<div class="card" style="margin-bottom: 1.5rem;">
+  <h2 style="margin-top: 0;">Autres idées de projet</h2>
+  {% for idea in alternatives %}
+  <form method="post" action="/planning/{{ planning.id }}/projet/{{ idea.id }}" style="display: flex; gap: 1rem; align-items: center; justify-content: space-between; margin-top: 0.8rem;">
+    <div><strong>{{ idea.titre }}</strong><div class="muted small">{{ idea.description }}</div></div>
+    <button type="submit" class="btn-sm">Choisir</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="planning-grid planning-grid--{{ days|length }}">
   {% for jour, nom in days %}

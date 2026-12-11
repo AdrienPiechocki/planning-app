@@ -8,7 +8,7 @@ traversés : "Dark/Saison 1/e01.mkv" donne la série "Dark". Chaque élément ga
 un lien qui l'ouvre dans Nextcloud.
 
 La durée de session d'un film est sa durée réelle ; celle d'une série, la durée
-d'un épisode.
+d'un épisode. Le nombre d'épisodes d'une série est celui de ses vidéos.
 """
 import re
 import statistics
@@ -210,4 +210,8 @@ def list_folder(link: str, media_type: models.MediaType, already_measured: froze
             durations = pool.map(lambda path: _title_duration(client, origin, videos[path], media_type), to_measure)
             for path, minutes in zip(to_measure, durations):
                 titles[path]["duree"] = minutes
+
+    if media_type == models.MediaType.SERIE:
+        for path, title in titles.items():
+            title["episodes"] = sum(not v["extra"] for v in videos[path]) or len(videos[path])
     return sorted(titles.values(), key=lambda t: t["titre"].casefold())

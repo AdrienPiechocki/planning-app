@@ -197,6 +197,13 @@ def test_series_duration_is_one_episode(client, nextcloud):
     assert durations(client)["Dark"] == 52
 
 
+def test_series_episodes_are_counted(client, nextcloud):
+    client.post("/import/nextcloud", data={"series": "Videos"})
+
+    episodes = {m["titre"]: m["sessions_restantes"] for m in client.get("/api/media/").json()}
+    assert episodes["Dark"] == 3  # les deux saisons
+
+
 def test_reimport_fills_defaults_but_keeps_manual_changes(client, nextcloud):
     client.post("/api/media/", json={"titre": "Alien (1979)", "type": "film"})  # 90 par défaut
     client.post("/api/media/", json={"titre": "Dune (2021)", "type": "film", "duree_session_minutes": 60})
