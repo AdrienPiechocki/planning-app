@@ -3,6 +3,7 @@ from datetime import date, time as time_cls
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request, Form
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, HTMLResponse
 from sqlalchemy.orm import Session
 
@@ -10,7 +11,9 @@ from app.database import get_db
 from app import models
 from app.utils import next_monday, week_dates, WEEKDAY_NAMES_FR
 from app.web_templates import templates
-from app.services.llm_service import generate_planning as generate_planning_service, regenerate_llm_blocks
+from app.services.planning_service import (
+    generate_planning as generate_planning_service, regenerate_llm_blocks, regenerate_project,
+)
 from app.services import nextcloud_service
 
 router = APIRouter(include_in_schema=False)
@@ -105,6 +108,7 @@ async def semaine_submit(request: Request, db: Session = Depends(get_db)):
         notes_jeu=form.get("notes_jeu", ""),
         notes_film_serie=form.get("notes_film_serie", ""),
         notes_projet_dev=form.get("notes_projet_dev", ""),
+        inclure_weekend=form.get("inclure_weekend") == "on",
     )
     db.add(weekly_input)
     db.flush()
@@ -127,7 +131,9 @@ async def semaine_submit(request: Request, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(weekly_input)
 
-    planning = generate_planning_service(db, weekly_input)
+    # L'appel à Ollama est bloquant et long : hors de la boucle d'événements,
+    # pour que le reste de l'application continue de répondre.
+    planning = await run_in_threadpool(generate_planning_service, db, weekly_input)
 
     params = {}
     if getattr(planning, "generation_warning", None):
@@ -155,13 +161,13 @@ def planning_view(planning_id: int, request: Request, db: Session = Depends(get_
     if not planning:
         return HTMLResponse("Planning introuvable", status_code=404)
 
-    days = week_dates(planning.weekly_input.semaine_du)
+    days = week_dates(planning.weekly_input.semaine_du, planning.weekly_input.inclure_weekend)
     grouped = _grouped_blocks(planning, days)
 
     return templates.TemplateResponse(request, "planning_view.html", {
         "active": "semaine",
         "planning": planning,
-        "days": list(zip(days, WEEKDAY_NAMES_FR)),
+        "days": [(d, WEEKDAY_NAMES_FR[d.weekday()]) for d in days],
         "grouped": grouped,
         "categories": [
             ("loisir", "Loisir"),
@@ -172,6 +178,7 @@ def planning_view(planning_id: int, request: Request, db: Session = Depends(get_
         "generation_warning": request.query_params.get("generation_warning"),
         "sync_warnings": request.query_params.getlist("w"),
         "validated_ok": request.query_params.get("validated") == "1",
+        "delete_errors": request.query_params.getlist("delete_error"),
     })
 
 
@@ -189,6 +196,20 @@ def regenerate_web(planning_id: int, db: Session = Depends(get_db)):
     url = f"/planning/{planning_id}"
     if params:
         url += "?" + urlencode(params)
+    return RedirectResponse(url, status_code=303)
+
+
+@router.post("/planning/{planning_id}/regenerate-project")
+def regenerate_project_web(planning_id: int, db: Session = Depends(get_db)):
+    planning = db.query(models.GeneratedPlanning).get(planning_id)
+    if not planning or planning.statut == models.PlanningStatus.VALIDE:
+        return RedirectResponse(f"/planning/{planning_id}", status_code=303)
+
+    planning = regenerate_project(db, planning)
+
+    url = f"/planning/{planning_id}"
+    if planning.generation_warning:
+        url += "?" + urlencode({"generation_warning": planning.generation_warning})
     return RedirectResponse(url, status_code=303)
 
 
@@ -280,10 +301,29 @@ def validate_web(planning_id: int, db: Session = Depends(get_db)):
     return RedirectResponse(f"/planning/{planning_id}?" + urlencode(params), status_code=303)
 
 
+@router.post("/planning/{planning_id}/resync")
+def resync_web(planning_id: int, db: Session = Depends(get_db)):
+    planning = db.query(models.GeneratedPlanning).get(planning_id)
+    if not planning or planning.statut != models.PlanningStatus.VALIDE:
+        return RedirectResponse(f"/planning/{planning_id}", status_code=303)
+
+    warnings = nextcloud_service.sync_planning(db, planning)
+
+    params = [("validated", "1")] + [("w", w) for w in warnings]
+    return RedirectResponse(f"/planning/{planning_id}?" + urlencode(params), status_code=303)
+
+
 @router.post("/planning/{planning_id}/delete")
-def planning_delete(planning_id: int, db: Session = Depends(get_db)):
+def planning_delete(planning_id: int, force: bool = Form(False), db: Session = Depends(get_db)):
     planning = db.query(models.GeneratedPlanning).get(planning_id)
     if planning:
+        # Les événements Nextcloud d'abord : en cas d'échec on garde le planning
+        # (sauf suppression forcée), sinon ils resteraient orphelins.
+        if not force:
+            errors = nextcloud_service.delete_planning_events(db, planning)
+            if errors:
+                params = [("delete_error", e) for e in errors]
+                return RedirectResponse(f"/planning/{planning_id}?" + urlencode(params), status_code=303)
         weekly_input = db.query(models.WeeklyInput).get(planning.weekly_input_id)
         if weekly_input:
             # Supprime toute la semaine (cascade delete-orphan sur le planning,
@@ -422,6 +462,43 @@ def skills_delete(skill_id: int, db: Session = Depends(get_db)):
         db.delete(obj)
         db.commit()
     return RedirectResponse("/skills", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Historique des projets dev
+# ---------------------------------------------------------------------------
+PROJECT_STATUS_LABELS = [
+    (models.ProjectStatus.PROPOSE.value, "Proposé"),
+    (models.ProjectStatus.EN_COURS.value, "En cours"),
+    (models.ProjectStatus.TERMINE.value, "Terminé"),
+    (models.ProjectStatus.ECARTE.value, "Écarté"),
+]
+
+
+@router.get("/projets", response_class=HTMLResponse)
+def projects_page(request: Request, db: Session = Depends(get_db)):
+    items = db.query(models.ProjectIdea).order_by(models.ProjectIdea.id.desc()).all()
+    return templates.TemplateResponse(request, "projets.html", {
+        "active": "projets", "items": items, "statuses": PROJECT_STATUS_LABELS,
+    })
+
+
+@router.post("/projets/{project_id}/status")
+def project_set_status(project_id: int, statut: models.ProjectStatus = Form(...), db: Session = Depends(get_db)):
+    idea = db.query(models.ProjectIdea).get(project_id)
+    if idea:
+        idea.statut = statut.value
+        db.commit()
+    return RedirectResponse("/projets", status_code=303)
+
+
+@router.post("/projets/{project_id}/delete")
+def project_delete(project_id: int, db: Session = Depends(get_db)):
+    idea = db.query(models.ProjectIdea).get(project_id)
+    if idea:
+        db.delete(idea)
+        db.commit()
+    return RedirectResponse("/projets", status_code=303)
 
 
 # ---------------------------------------------------------------------------

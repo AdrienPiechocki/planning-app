@@ -229,11 +229,12 @@ button:hover, .btn:hover { border-color: var(--accent-recurrent); transform: tra
   grid-template-columns: repeat(5, 1fr);
   gap: 1rem;
 }
+.planning-grid--7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 @media (max-width: 900px) {
-  .planning-grid { grid-template-columns: repeat(2, 1fr); }
+  .planning-grid, .planning-grid--7 { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 640px) {
-  .planning-grid { grid-template-columns: 1fr; }
+  .planning-grid, .planning-grid--7 { grid-template-columns: 1fr; }
 }
 
 .day-column__header {

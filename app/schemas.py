@@ -85,6 +85,7 @@ class WeeklyInputCreate(BaseModel):
     notes_jeu: str = ""
     notes_film_serie: str = ""
     notes_projet_dev: str = ""
+    inclure_weekend: bool = False
     exceptional_constraints: list[ExceptionalConstraintCreate] = []
 
 
@@ -104,6 +105,7 @@ class WeeklyInputOut(BaseModel):
     notes_jeu: str
     notes_film_serie: str
     notes_projet_dev: str
+    inclure_weekend: bool
     created_at: datetime
     exceptional_constraints: list[ExceptionalConstraintOut] = []
 

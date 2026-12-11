@@ -9,6 +9,19 @@
 </div>
 {% endif %}
 
+{% if delete_errors %}
+<div class="banner banner--warning">
+  ⚠ Planning conservé : des événements n'ont pas pu être supprimés de Nextcloud.
+  <ul style="margin: 0.4rem 0 0.6rem 1.2rem;">
+    {% for e in delete_errors %}<li>{{ e }}</li>{% endfor %}
+  </ul>
+  <form method="post" action="/planning/{{ planning.id }}/delete" onsubmit="return confirm('Supprimer le planning en laissant ces événements dans Nextcloud ?');">
+    <input type="hidden" name="force" value="true">
+    <button type="submit" class="btn-sm btn-danger">Supprimer quand même</button>
+  </form>
+</div>
+{% endif %}
+
 {% if validated_ok %}
 <div class="banner {{ 'banner--warning' if sync_warnings else 'banner--success' }}">
   {% if sync_warnings %}
@@ -29,8 +42,11 @@
   </div>
   {% if planning.statut.value != 'valide' %}
   <div class="planning-header__actions">
-    <form method="post" action="/planning/{{ planning.id }}/regenerate" onsubmit="return confirm('Régénérer les activités IA (loisir/dev) ? Les impératifs restent inchangés.');">
-      <button type="submit" class="btn">↻ Régénérer les activités IA</button>
+    <form method="post" action="/planning/{{ planning.id }}/regenerate" onsubmit="return confirm('Régénérer les loisirs et le projet dev ? Les impératifs restent inchangés.');">
+      <button type="submit" class="btn">↻ Tout régénérer</button>
+    </form>
+    <form method="post" action="/planning/{{ planning.id }}/regenerate-project" onsubmit="return confirm('Proposer une autre idée de projet dev ? Le reste du planning ne change pas.');">
+      <button type="submit" class="btn">↻ Autre idée de projet</button>
     </form>
     <form method="post" action="/planning/{{ planning.id }}/validate" onsubmit="return confirm('Valider ce planning ? Il sera synchronisé sur Nextcloud et ne sera plus modifiable.');">
       <button type="submit" class="btn-primary">Valider et synchroniser →</button>
@@ -40,13 +56,18 @@
     </form>
   </div>
   {% else %}
-  <form method="post" action="/planning/{{ planning.id }}/delete" onsubmit="return confirm('Supprimer définitivement ce planning et tous ses blocs ?');">
-    <button type="submit" class="btn-sm btn-danger">Supprimer</button>
-  </form>
+  <div class="planning-header__actions">
+    <form method="post" action="/planning/{{ planning.id }}/resync">
+      <button type="submit" class="btn">⇅ Resynchroniser</button>
+    </form>
+    <form method="post" action="/planning/{{ planning.id }}/delete" onsubmit="return confirm('Supprimer ce planning, ses blocs et ses événements Nextcloud ?');">
+      <button type="submit" class="btn-sm btn-danger">Supprimer</button>
+    </form>
+  </div>
   {% endif %}
 </div>
 
-<div class="planning-grid">
+<div class="planning-grid planning-grid--{{ days|length }}">
   {% for jour, nom in days %}
   <div class="day-column">
     <div class="day-column__header">

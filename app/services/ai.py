@@ -1,0 +1,139 @@
+"""
+Rédaction de l'idée de projet dev par Ollama : la seule chose confiée à l'IA.
+
+La réponse est contrainte par un schéma JSON (« structured outputs »), Ollama
+garantit donc sa forme.
+"""
+import json
+import logging
+
+import httpx
+
+from app import models
+from app.config import settings
+
+logger = logging.getLogger(__name__)
+
+PROJECT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "titre": {"type": "string"},
+        "description": {"type": "string"},
+    },
+    "required": ["titre", "description"],
+}
+
+DEV_SYSTEM_PROMPT = """Tu proposes UNE idée de projet de développement original et concret, \
+adaptée au(x) sujet(s) et niveau(x) indiqués par l'utilisateur. \
+Si plusieurs sujets sont donnés, propose UNE SEULE idée de projet qui les combine ou \
+les articule ensemble, plutôt qu'une idée par sujet.
+
+Si le message utilisateur contient une idée précise donnée par l'utilisateur, tu DOIS reprendre \
+cette idée telle quelle (reformulée en titre/description), et NE PAS proposer autre chose à la place. \
+Ne propose une idée de ton cru que si aucune idée précise n'est donnée.
+
+Voici comment tu dois considérer les différents niveaux :
+- Débutant : propose un projet simple pour apprendre la techno du sujet
+- Intermédiaire : propose un projet complet permettant d'approfondir les connaissances sur le sujet
+- Avancé : propose un projet complexe qui met au défi les compétences sur le sujet
+
+Réponds avec un objet JSON contenant :
+- "titre" : nom court du projet (ex: "Rust - petit client TUI").
+- "description" : 2 à 3 phrases décrivant concrètement le projet.
+
+Ne donne jamais de description de projet trop générique. Sois précis.
+Exemple pour du Rust, niveau débutant :
+{"titre": "Rust - petit client TUI", "description": "Développer une application avec une interface dans le terminal en Rust pour consulter la météo avec l'API Open-Meteo."}
+"""
+
+
+class OllamaError(Exception):
+    """Levée quand Ollama est injoignable ou renvoie une réponse inexploitable."""
+
+
+def build_dev_prompt(skills: list["models.SkillGoal"], notes_libres: str = "", deja_proposes: list[str] = ()) -> str:
+    lines = []
+    if len(skills) == 1:
+        s = skills[0]
+        lines.append(f"Thème/sujet de projet dev imposé: {s.nom}")
+        lines.append(f"Niveau de compétence sur ce sujet: {s.niveau_actuel or 'non précisé'}")
+    else:
+        lines.append("Sujets de projet dev imposés (à combiner en UNE seule idée):")
+        for s in skills:
+            lines.append(f"- {s.nom} (niveau: {s.niveau_actuel or 'non précisé'})")
+    if notes_libres.strip():
+        lines.append(
+            f"Idée précise donnée par l'utilisateur pour cette semaine, à respecter en priorité "
+            f"si elle est cohérente avec le(s) thème(s) ci-dessus: {notes_libres.strip()}"
+        )
+    if deja_proposes:
+        lines.append("Projets déjà proposés, à ne pas reproposer (même sous un autre nom) :")
+        lines.extend(f"- {titre}" for titre in deja_proposes)
+    lines.append("Propose une idée de projet concret et réalisable à ce niveau.")
+    return "\n".join(lines)
+
+
+def call_ollama(system_prompt: str, user_prompt: str) -> str:
+    """Appelle l'API chat d'Ollama avec une sortie contrainte, retourne le contenu brut."""
+    url = f"{settings.ollama_base_url}/api/chat"
+    payload = {
+        "model": settings.ollama_model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "format": PROJECT_SCHEMA,
+        "stream": False,
+        # Qwen4 "réfléchit" par défaut, ce qui consommerait num_predict avant le JSON.
+        "think": False,
+        "options": {
+            "temperature": 0.7,
+            "num_predict": 1024,
+            "num_ctx": 4096,
+        },
+    }
+    try:
+        response = httpx.post(url, json=payload, timeout=settings.ollama_timeout_seconds)
+        response.raise_for_status()
+    except httpx.TimeoutException as exc:
+        raise OllamaError(f"Ollama n'a pas répondu en {settings.ollama_timeout_seconds} s.") from exc
+    except httpx.HTTPStatusError as exc:
+        raise OllamaError(f"Ollama a répondu une erreur HTTP {exc.response.status_code}: {exc.response.text}") from exc
+    except httpx.HTTPError as exc:
+        raise OllamaError(
+            f"Impossible de joindre Ollama sur {settings.ollama_base_url}. "
+            "Vérifie qu'Ollama tourne bien (`ollama serve`) et que l'URL est correcte."
+        ) from exc
+
+    data = response.json()
+    content = data.get("message", {}).get("content", "")
+    if not content:
+        raise OllamaError(f"Réponse Ollama vide ou inattendue: {data}")
+    return content
+
+
+def parse_project(raw_content: str) -> dict:
+    """Valide la réponse d'Ollama et retourne {"titre", "description"}."""
+    try:
+        parsed = json.loads(raw_content)
+    except json.JSONDecodeError as exc:
+        raise OllamaError(f"Réponse d'Ollama non-JSON ou tronquée: {raw_content[:500]}") from exc
+    if not isinstance(parsed, dict) or not str(parsed.get("titre") or "").strip():
+        raise OllamaError(f"Réponse Ollama incomplète (titre manquant): {parsed}")
+    return {
+        "titre": str(parsed["titre"]).strip()[:300],
+        "description": str(parsed.get("description") or "").strip(),
+    }
+
+
+def generate_project(skills: list["models.SkillGoal"], notes_libres: str = "", deja_proposes: list[str] = ()) -> dict | None:
+    """
+    Retourne une idée de projet, ou None si Ollama échoue : on ne fait pas
+    planter la génération de la semaine pour autant.
+    """
+    try:
+        raw = call_ollama(DEV_SYSTEM_PROMPT, build_dev_prompt(skills, notes_libres, deja_proposes))
+        return parse_project(raw)
+    except OllamaError as exc:
+        logger.warning("Génération du projet dev échouée: %s", exc)
+        return None

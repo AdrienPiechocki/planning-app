@@ -10,13 +10,14 @@ Vue d'ensemble :
 - GeneratedPlanning     : le planning généré par l'IA (brouillon -> validé)
 - PlanningBlock         : chaque créneau/activité individuel du planning
 - SyncLog               : historique des synchronisations vers Nextcloud
+- ProjectIdea           : historique des projets dev proposés par l'IA et leur avancement
 """
 import enum
 from datetime import datetime
 
 from sqlalchemy import (
     Column, Integer, String, Text, Boolean, DateTime, Date, Time,
-    ForeignKey, Enum as SAEnum
+    ForeignKey, Enum as SAEnum, false
 )
 from sqlalchemy.orm import relationship
 
@@ -45,6 +46,13 @@ class ActivityCategory(str, enum.Enum):
     IMPERATIF_EXCEPTIONNEL = "imperatif_exceptionnel"
     LOISIR = "loisir"
     PROJET_DEV = "projet_dev"
+
+
+class ProjectStatus(str, enum.Enum):
+    PROPOSE = "propose"
+    EN_COURS = "en_cours"
+    TERMINE = "termine"
+    ECARTE = "ecarte"  # remplacé par une autre idée, ou pas retenu
 
 
 class RecurringConstraint(Base):
@@ -125,6 +133,7 @@ class WeeklyInput(Base):
     notes_jeu = Column(Text, default="")
     notes_film_serie = Column(Text, default="")
     notes_projet_dev = Column(Text, default="")
+    inclure_weekend = Column(Boolean, nullable=False, default=False, server_default=false())
     created_at = Column(DateTime, default=datetime.utcnow)
 
     exceptional_constraints = relationship(
@@ -148,6 +157,8 @@ class GeneratedPlanning(Base):
     weekly_input = relationship("WeeklyInput", back_populates="generated_planning")
     blocks = relationship("PlanningBlock", back_populates="planning", cascade="all, delete-orphan")
     sync_logs = relationship("SyncLog", cascade="all, delete-orphan")
+    # Pas de suppression en cascade : l'historique survit au planning.
+    project_ideas = relationship("ProjectIdea", order_by="ProjectIdea.id")
 
 
 class PlanningBlock(Base):
@@ -177,4 +188,17 @@ class SyncLog(Base):
     cible = Column(String(50), nullable=False)  # "calendar"
     succes = Column(Boolean, default=False)
     message = Column(Text, default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class ProjectIdea(Base):
+    __tablename__ = "project_ideas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    planning_id = Column(Integer, ForeignKey("generated_plannings.id", ondelete="SET NULL"), nullable=True)
+    titre = Column(String(300), nullable=False)
+    description = Column(Text, default="")
+    sujets = Column(Text, default="")  # noms des compétences, pour l'affichage
+    skill_ids = Column(Text, default="[]")  # IDs des compétences, pour regénérer sur les mêmes sujets
+    statut = Column(String(20), nullable=False, default=ProjectStatus.PROPOSE.value)
     created_at = Column(DateTime, default=datetime.utcnow)

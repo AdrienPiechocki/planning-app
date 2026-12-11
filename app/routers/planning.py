@@ -4,7 +4,9 @@ from datetime import datetime
 
 from app.database import get_db
 from app import models, schemas
-from app.services.llm_service import generate_planning as generate_planning_service, regenerate_llm_blocks
+from app.services.planning_service import (
+    generate_planning as generate_planning_service, regenerate_llm_blocks, regenerate_project,
+)
 from app.services import nextcloud_service
 
 router = APIRouter(tags=["Planning hebdomadaire"])
@@ -39,7 +41,7 @@ def get_weekly_input(weekly_input_id: int, db: Session = Depends(get_db)):
     return obj
 
 
-# ---------- Génération (stub, sera branché sur Ollama à l'étape suivante) ----------
+# ---------- Génération ----------
 @router.post("/api/weekly-inputs/{weekly_input_id}/generate", response_model=schemas.GeneratedPlanningOut, status_code=201)
 def generate_planning(weekly_input_id: int, db: Session = Depends(get_db)):
     weekly_input = db.query(models.WeeklyInput).get(weekly_input_id)
@@ -71,6 +73,17 @@ def regenerate_planning(planning_id: int, db: Session = Depends(get_db)):
 
     planning = regenerate_llm_blocks(db, planning)
     return planning
+
+
+@router.post("/api/plannings/{planning_id}/regenerate-project", response_model=schemas.GeneratedPlanningOut)
+def regenerate_planning_project(planning_id: int, db: Session = Depends(get_db)):
+    """Remplace uniquement l'idée de projet dev."""
+    planning = db.query(models.GeneratedPlanning).get(planning_id)
+    if not planning:
+        raise HTTPException(status_code=404, detail="Planning introuvable")
+    if planning.statut == models.PlanningStatus.VALIDE:
+        raise HTTPException(status_code=400, detail="Planning déjà validé, régénération impossible")
+    return regenerate_project(db, planning)
 
 
 @router.post("/api/plannings/{planning_id}/blocks", response_model=schemas.PlanningBlockOut, status_code=201)
@@ -122,7 +135,7 @@ def delete_block(planning_id: int, block_id: int, db: Session = Depends(get_db))
     db.commit()
 
 
-# ---------- Validation (la sync Nextcloud viendra à l'étape suivante) ----------
+# ---------- Validation et synchronisation ----------
 @router.post("/api/plannings/{planning_id}/validate", response_model=schemas.GeneratedPlanningOut)
 def validate_planning(planning_id: int, db: Session = Depends(get_db)):
     planning = db.query(models.GeneratedPlanning).get(planning_id)
@@ -142,4 +155,19 @@ def validate_planning(planning_id: int, db: Session = Depends(get_db)):
     db.refresh(planning)
     planning.sync_warnings = warnings or None
 
+    return planning
+
+
+@router.post("/api/plannings/{planning_id}/resync", response_model=schemas.GeneratedPlanningOut)
+def resync_planning(planning_id: int, db: Session = Depends(get_db)):
+    """Renvoie vers Nextcloud un planning validé, sans dupliquer les événements."""
+    planning = db.query(models.GeneratedPlanning).get(planning_id)
+    if not planning:
+        raise HTTPException(status_code=404, detail="Planning introuvable")
+    if planning.statut != models.PlanningStatus.VALIDE:
+        raise HTTPException(status_code=400, detail="Seul un planning validé peut être synchronisé")
+
+    warnings = nextcloud_service.sync_planning(db, planning)
+    db.refresh(planning)
+    planning.sync_warnings = warnings or None
     return planning

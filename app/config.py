@@ -23,7 +23,8 @@ class Settings(BaseSettings):
 
     # Ollama (utilisé plus tard pour la génération)
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "gemma3n"
+    ollama_model: str = "qwen4:35b-a3b"
+    ollama_timeout_seconds: int = 600  # un gros modèle sur CPU peut être très lent
 
     # Plage horaire à remplir et pauses fixes à respecter (recherche/dev/loisir)
     day_start_time: str = "10:00"
