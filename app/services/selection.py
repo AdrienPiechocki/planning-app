@@ -64,12 +64,18 @@ def _select_media_subjects(
 
 def select_project_skills(db: Session, weekly_input: models.WeeklyInput) -> list["models.SkillGoal"]:
     """
-    "manuel" : la sélection de l'utilisateur, telle quelle (1 ou plusieurs sujets).
+    "manuel" : la sélection de l'utilisateur, telle quelle (1 ou plusieurs sujets),
+    y compris les compétences nommées dans son message sans être enregistrées.
     "aleatoire" : un seul sujet au hasard, en priorité parmi les envies d'apprentissage.
     """
     projet_dev_ids = json.loads(weekly_input.projet_dev_skill_ids or "[]")
-    if weekly_input.dev_mode == "manuel" and projet_dev_ids:
-        return db.query(models.SkillGoal).filter(models.SkillGoal.id.in_(projet_dev_ids)).all()
+    # Objets temporaires, jamais ajoutés à la base
+    unsaved = [
+        models.SkillGoal(nom=name, niveau_actuel="débutant")
+        for name in json.loads(weekly_input.competences_libres or "[]")
+    ]
+    if weekly_input.dev_mode == "manuel" and (projet_dev_ids or unsaved):
+        return db.query(models.SkillGoal).filter(models.SkillGoal.id.in_(projet_dev_ids)).all() + unsaved
     skill_goals = db.query(models.SkillGoal).all()
     envies = [s for s in skill_goals if s.est_envie_apprentissage]
     pool = envies or skill_goals

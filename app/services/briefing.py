@@ -14,7 +14,7 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app import models
-from app.services import ai, genre_match, title_match
+from app.services import ai, genre_match, skill_match, title_match
 from app.services.assembly import CATEGORIES, MOMENTS, WEEKDAY_NAMES, parse_time
 from app.utils import week_dates
 
@@ -47,6 +47,7 @@ SCHEMA = _object({
     "jeux": _IDS,
     "films_series": _IDS,
     "competences": _IDS,
+    "nouvelles_competences": _array(_STRING),
     "idee_projet": _STRING,
     "repartition": _object({c: {"type": "integer"} for c in CATEGORIES}),
     "preferences": _array(_object({
@@ -68,6 +69,8 @@ Tu reçois sa bibliothèque, ses compétences et ses impératifs, avec leurs ide
 Réponds avec un objet JSON :
 - "jeux", "films_series", "competences" : identifiants de ce que l'utilisateur demande pour cette semaine. \
 Liste vide s'il n'a rien demandé de précis (le choix sera alors automatique). N'invente jamais d'identifiant.
+- "nouvelles_competences" : noms des compétences que l'utilisateur veut travailler et qui ne sont pas \
+dans sa liste, écrits comme dans son message. Liste vide sinon.
 - "sorties" : identifiants des sorties de sa liste que l'utilisateur demande. Liste vide s'il n'en nomme aucune.
 - "nombre_sorties" : nombre de sorties cette semaine. Reprends le nombre actuel, sauf si le message demande autre chose.
 - "idee_projet" : l'idée de projet de développement formulée par l'utilisateur, sinon "".
@@ -227,6 +230,15 @@ def create_week(
     games = known("jeux", media.filter(models.MediaItem.type == models.MediaType.JEU_VIDEO))
     films = known("films_series", media.filter(models.MediaItem.type != models.MediaType.JEU_VIDEO))
     skills = known("competences", db.query(models.SkillGoal))
+    # Une compétence nommée dans le message l'emporte sur les choix du modèle, et
+    # n'a pas besoin d'être enregistrée.
+    asked_skills, new_skills = skill_match.requested_skills(
+        message, _list(understood.get("nouvelles_competences")), db.query(models.SkillGoal).all(),
+        excluded=[m.titre for m in media.all()],
+    )
+    if asked_skills or new_skills:
+        skills = asked_skills
+        shares["projet_dev"] = shares["projet_dev"] or 10
 
     # Ce que le message demande explicitement, repéré par le code, remplace les
     # choix du modèle : un petit modèle en oublie, et en ajoute de son cru.
@@ -261,6 +273,8 @@ def create_week(
         elif genres:
             notes.append(f"Aucun jeu ne réunit les genres « {', '.join(genres)} ».")
         resume = " ".join(notes)
+    if new_skills:
+        resume = f"{resume} Projet de la semaine sur : {', '.join(new_skills)} (sans l'ajouter à tes compétences).".strip()
 
     # Un petit modèle invente volontiers des sorties : ce qu'il en dit n'est pris
     # en compte que si le message en parle. Sinon le réglage du formulaire fait foi.
@@ -318,8 +332,9 @@ def create_week(
         film_serie_mode="aleatoire" if films else "priorise",
         nombre_films_series=(len(films) or 1) if shares["film_serie"] else 0,
         loisir_film_serie_media_ids=json.dumps(films),
-        dev_mode="manuel" if skills else "aleatoire",
+        dev_mode="manuel" if skills or new_skills else "aleatoire",
         projet_dev_skill_ids=json.dumps(skills),
+        competences_libres=json.dumps(new_skills, ensure_ascii=False),
         # Sinon le modèle transforme n'importe quelle tâche ("emballer les
         # cadeaux") en idée de projet, qui s'impose ensuite à l'IA.
         notes_projet_dev=(

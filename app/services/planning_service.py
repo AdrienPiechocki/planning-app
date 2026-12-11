@@ -156,7 +156,7 @@ def _record_project(planning: models.GeneratedPlanning, skills: list, project: d
         titre=project["titre"],
         description=project["description"],
         sujets=" + ".join(s.nom for s in skills),
-        skill_ids=json.dumps([s.id for s in skills]),
+        skill_ids=json.dumps([s.id for s in skills if s.id is not None]),
     ))
 
 
@@ -267,7 +267,8 @@ def regenerate_project(db: Session, planning: models.GeneratedPlanning) -> model
     planning.generation_warning = None
 
     skills = []
-    if planning.project_ideas:
+    # Les compétences hors base ne sont connues que par la semaine elle-même.
+    if planning.project_ideas and not json.loads(weekly_input.competences_libres or "[]"):
         previous_ids = json.loads(planning.project_ideas[-1].skill_ids or "[]")
         skills = db.query(models.SkillGoal).filter(models.SkillGoal.id.in_(previous_ids)).all()
     skills = skills or select_project_skills(db, weekly_input)

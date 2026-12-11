@@ -156,6 +156,8 @@ class WeeklyInput(Base):
     # plusieurs sujets combinés en une seule idée de projet par l'IA).
     dev_mode = Column(String(20), default="aleatoire")
     projet_dev_skill_ids = Column(Text, default="[]")  # sélection directe pour le mode "manuel"
+    # Noms cités dans le message mais absents des compétences enregistrées (JSON)
+    competences_libres = Column(Text, nullable=True)
 
     notes_jeu = Column(Text, default="")
     notes_film_serie = Column(Text, default="")

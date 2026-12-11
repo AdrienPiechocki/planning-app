@@ -66,7 +66,8 @@ Sur un planning validé :
    que tu cites sont aussi reconnus par le code, en entier ou par un mot qui
    n'appartient qu'à eux (« Lain »), ainsi que les genres de jeux importés de
    Ludodex (« un platformer 3D »). Ce que tu demandes ainsi remplace les choix du
-   modèle. Un résumé de
+   modèle. Tu peux aussi nommer une compétence absente de ta liste (« apprendre
+   Rust ») : elle sert pour la semaine, sans être enregistrée. Un résumé de
    ce qu'elle a compris s'affiche sur le planning.
 2. **Impératifs** : les rendez-vous et les impératifs récurrents sont placés tels
    quels. Un impératif récurrent sans jour précis s'applique du lundi au vendredi.
