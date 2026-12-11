@@ -46,6 +46,8 @@ def read_games(path: Path, everything: bool = False) -> list[dict]:
             "titre": row["name"],
             "type": models.MediaType.JEU_VIDEO,
             "statut": status,
+            # Genres de la boutique et tags personnels
+            "genres": ",".join(filter(None, [row.get("tags"), row.get("store_tags")])),
             "duree": session or None,
             # Une valeur différente du défaut a été réglée à la main : elle fait foi.
             "duree_choisie": bool(session) and session != LUDODEX_DEFAULT_SESSION,

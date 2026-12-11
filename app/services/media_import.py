@@ -8,7 +8,7 @@ DEFAULT_DURATION = 90
 
 def upsert_media(db: Session, source: str, entries: list[dict]) -> tuple[int, int]:
     """
-    `entries` : {"external_id", "titre", "type", et au choix "statut", "duree", "url"}.
+    `entries` : {"external_id", "titre", "type", et au choix "statut", "duree", "url", "genres"}.
     Un élément déjà importé (ou saisi à la main avec le même titre) est mis à jour,
     jamais dupliqué. Le statut ne recule pas : un « terminé » marqué ici le reste,
     sauf si la source dit « en cours ». La durée de la source ne remplace que la
@@ -43,6 +43,7 @@ def upsert_media(db: Session, source: str, entries: list[dict]) -> tuple[int, in
                 item.duree_session_minutes = entry["duree"]
         item.source, item.external_id = source, external_id
         item.url = entry.get("url") or item.url
+        item.genres = entry.get("genres") or item.genres
         by_id[(source, external_id)] = item
         by_title[(item.type, titre.casefold())] = item
 

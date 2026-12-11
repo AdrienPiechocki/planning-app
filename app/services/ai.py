@@ -6,11 +6,13 @@ garantit donc sa forme.
 """
 import json
 import logging
+import random
 
 import httpx
 
 from app import models
 from app.config import settings
+from app.services.title_match import plain
 
 logger = logging.getLogger(__name__)
 
@@ -47,11 +49,31 @@ Exemple pour du Rust, niveau débutant :
 """
 
 
+# Un petit modèle retombe toujours sur les mêmes idées : on lui impose un univers.
+DOMAINS = [
+    "la musique", "la cuisine", "le sport", "les jeux de société", "la photo", "l'astronomie",
+    "le jardinage", "la lecture", "les transports", "la météo", "le budget personnel",
+    "la domotique", "la cartographie", "l'apprentissage des langues", "le dessin",
+    "la sauvegarde de fichiers", "la surveillance d'un serveur", "la randonnée",
+    "les films et séries", "les jeux vidéo rétro",
+]
+ATTEMPTS = 3
+# Les mots qu'on retrouve dans n'importe quel titre : ils ne rendent pas deux idées semblables.
+COMMON_WORDS = set("""
+    application appli assistant gestionnaire gestion generateur systeme outil interface client
+    serveur projet plateforme service module tableau bord suivi analyse analyseur
+    intelligent intelligente personnalise personnalisee personnalises personnalisees simple local locale
+    avec pour dans base basee utilisant ligne commande
+""".split())
+
+
 class OllamaError(Exception):
     """Levée quand Ollama est injoignable ou renvoie une réponse inexploitable."""
 
 
-def build_dev_prompt(skills: list["models.SkillGoal"], notes_libres: str = "", deja_proposes: list[str] = ()) -> str:
+def build_dev_prompt(
+    skills: list["models.SkillGoal"], notes_libres: str = "", deja_proposes: list[str] = (), domaine: str = "",
+) -> str:
     lines = []
     if len(skills) == 1:
         s = skills[0]
@@ -69,6 +91,8 @@ def build_dev_prompt(skills: list["models.SkillGoal"], notes_libres: str = "", d
     if deja_proposes:
         lines.append("Projets déjà proposés, à ne pas reproposer (même sous un autre nom) :")
         lines.extend(f"- {titre}" for titre in deja_proposes)
+    if domaine:
+        lines.append(f"Le projet doit porter sur ce thème : {domaine}.")
     lines.append("Propose une idée de projet concret et réalisable à ce niveau.")
     return "\n".join(lines)
 
@@ -126,14 +150,39 @@ def parse_project(raw_content: str) -> dict:
     }
 
 
-def generate_project(skills: list["models.SkillGoal"], notes_libres: str = "", deja_proposes: list[str] = ()) -> dict | None:
+def is_similar(title: str, previous: list[str], ignored: str = "") -> bool:
+    """Le titre reprend-il un mot marquant d'un titre déjà proposé ?"""
+    def keywords(text):
+        # Sans la marque du pluriel, pour que "cadeau" et "cadeaux" se rejoignent.
+        return {w.rstrip("sx") for w in plain(text).split() if len(w) >= 4 and w not in COMMON_WORDS}
+
+    found = keywords(title) - keywords(ignored)
+    return any(found & keywords(other) for other in previous)
+
+
+def generate_project(
+    skills: list["models.SkillGoal"], notes_libres: str = "", deja_proposes: list[str] = (),
+    exiger_nouveau: bool = False,
+) -> dict | None:
     """
     Retourne une idée de projet, ou None si Ollama échoue : on ne fait pas
     planter la génération de la semaine pour autant.
+
+    Sans idée imposée par l'utilisateur, une proposition proche d'une précédente
+    est refusée et redemandée sur un autre thème. Si aucune n'est assez
+    différente, retourne None avec `exiger_nouveau`, la dernière sinon.
     """
-    try:
-        raw = call_ollama(DEV_SYSTEM_PROMPT, build_dev_prompt(skills, notes_libres, deja_proposes))
-        return parse_project(raw)
-    except OllamaError as exc:
-        logger.warning("Génération du projet dev échouée: %s", exc)
-        return None
+    imposed = bool(notes_libres.strip())
+    names = " ".join(s.nom for s in skills)
+    project = None
+    for domaine in random.sample(DOMAINS, ATTEMPTS):
+        prompt = build_dev_prompt(skills, notes_libres, deja_proposes, "" if imposed else domaine)
+        try:
+            project = parse_project(call_ollama(DEV_SYSTEM_PROMPT, prompt))
+        except OllamaError as exc:
+            logger.warning("Génération du projet dev échouée: %s", exc)
+            return None
+        if imposed or not is_similar(project["titre"], deja_proposes, names):
+            return project
+        logger.info("Idée trop proche d'une précédente, nouvel essai: %s", project["titre"])
+    return None if exiger_nouveau else project

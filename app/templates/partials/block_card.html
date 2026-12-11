@@ -12,7 +12,7 @@
   <div class="block-card__time">Toute la journée</div>
   {% endif %}
   <div class="block-card__title">{{ block.titre }}</div>
-  {% if block.description %}<p class="block-card__desc">{{ block.description|urlize(35, target="_blank", rel="noopener") }}</p>{% endif %}
+  {% if block.description %}<p class="block-card__desc" title="{{ block.description }}">{{ block.description|short_links }}</p>{% endif %}
 
   {% if planning.statut.value != 'valide' %}
   <div class="block-card__actions">

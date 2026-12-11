@@ -116,7 +116,7 @@ def test_failed_regeneration_keeps_current_project(client, fake_ai, monkeypatch)
     after = client.post(f"/api/plannings/{before['id']}/regenerate-project").json()
 
     assert by_category(after, "projet_dev") == by_category(before, "projet_dev")
-    assert "échouée" in after["generation_warning"]
+    assert "Pas de nouvelle idée" in after["generation_warning"]
 
 
 def test_project_status_can_be_updated(client, fake_ai):

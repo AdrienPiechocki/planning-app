@@ -231,7 +231,14 @@ button:hover, .btn:hover { border-color: var(--accent-recurrent); transform: tra
   grid-template-columns: repeat(5, 1fr);
   gap: 1rem;
 }
-.planning-grid--7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+/* La page du planning profite de toute la largeur de l'écran. */
+.container:has(.planning-grid) { max-width: 1750px; }
+/* Sept jours : autant de colonnes lisibles que possible, le reste passe à la ligne. */
+.planning-grid--7 { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.planning-grid > * { min-width: 0; }
+@media (min-width: 1540px) {
+  .planning-grid--7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
 @media (max-width: 900px) {
   .planning-grid, .planning-grid--7 { grid-template-columns: repeat(2, 1fr); }
 }
@@ -287,10 +294,13 @@ button:hover, .btn:hover { border-color: var(--accent-recurrent); transform: tra
 
 @keyframes fadein { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 
-.block-card__title { font-weight: 600; margin: 0.3rem 0 0.15rem; }
+.block-card__title { font-weight: 600; margin: 0.3rem 0 0.15rem; font-size: 0.95rem; line-height: 1.35; overflow-wrap: anywhere; }
 .block-card__time { font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted); }
-.block-card__desc { font-size: 0.85rem; color: var(--text-muted); margin: 0.3rem 0 0; overflow-wrap: anywhere; }
-.block-card__actions { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
+.block-card__desc {
+  font-size: 0.82rem; color: var(--text-muted); margin: 0.3rem 0 0; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
+}
+.block-card__actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
 
 .empty-day { color: var(--text-muted); font-size: 0.8rem; font-style: italic; padding: 0.5rem 0; }
 

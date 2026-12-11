@@ -130,15 +130,21 @@ def _project_activity(project: dict) -> dict:
     return {**project, "categorie": "projet_dev", "duree_minutes": BLOCK_TARGET_MINUTES, "max_sessions": None}
 
 
-def _propose_project(db: Session, weekly_input: models.WeeklyInput, skills: list) -> dict | None:
-    """Demande une idée à l'IA, en lui signalant les projets déjà proposés."""
+def _propose_project(
+    db: Session, weekly_input: models.WeeklyInput, skills: list, autre_idee: bool = False,
+) -> dict | None:
+    """
+    Demande une idée à l'IA, en lui signalant les projets déjà proposés. Pour une
+    « autre idée », celle du message n'est plus imposée.
+    """
     previous = (
         db.query(models.ProjectIdea.titre)
         .order_by(models.ProjectIdea.id.desc())
         .limit(HISTORY_SIZE)
         .all()
     )
-    return ai.generate_project(skills, weekly_input.notes_projet_dev or "", [titre for (titre,) in previous])
+    notes = "" if autre_idee else weekly_input.notes_projet_dev or ""
+    return ai.generate_project(skills, notes, [titre for (titre,) in previous], exiger_nouveau=autre_idee)
 
 
 def _record_project(planning: models.GeneratedPlanning, skills: list, project: dict) -> None:
@@ -269,9 +275,12 @@ def regenerate_project(db: Session, planning: models.GeneratedPlanning) -> model
         planning.generation_warning = "Aucun projet dev disponible en base pour cette semaine."
         return planning
 
-    project = _propose_project(db, weekly_input, skills)
+    project = _propose_project(db, weekly_input, skills, autre_idee=True)
     if not project:
-        planning.generation_warning = "Génération IA du projet dev échouée (Ollama indisponible ou réponse invalide)."
+        planning.generation_warning = (
+            "Pas de nouvelle idée de projet : Ollama est indisponible, ou n'a rien proposé "
+            "d'assez différent. Réessaie."
+        )
         return planning
 
     dev_blocks = sorted(

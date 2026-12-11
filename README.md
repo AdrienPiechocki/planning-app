@@ -64,7 +64,9 @@ Sur un planning validé :
    rendez-vous, les impératifs récurrents annulés, les moments souhaités, la
    répartition et le week-end. Elle ne modifie pas ta bibliothèque. Les titres
    que tu cites sont aussi reconnus par le code, en entier ou par un mot qui
-   n'appartient qu'à eux (« Lain »), au cas où le modèle les manquerait. Un résumé de
+   n'appartient qu'à eux (« Lain »), ainsi que les genres de jeux importés de
+   Ludodex (« un platformer 3D »). Ce que tu demandes ainsi remplace les choix du
+   modèle. Un résumé de
    ce qu'elle a compris s'affiche sur le planning.
 2. **Impératifs** : les rendez-vous et les impératifs récurrents sont placés tels
    quels. Un impératif récurrent sans jour précis s'applique du lundi au vendredi.

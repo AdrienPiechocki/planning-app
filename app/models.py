@@ -118,6 +118,7 @@ class MediaItem(Base):
     source = Column(String(20), nullable=True)  # "ludodex" ou "nextcloud"
     external_id = Column(String(500), nullable=True)  # identifiant dans la source
     url = Column(String(1000), nullable=True)  # lien pour ouvrir le fichier
+    genres = Column(Text, nullable=True)  # séparés par des virgules, ex: "3D Platformer,Metroidvania"
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

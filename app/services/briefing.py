@@ -14,7 +14,7 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app import models
-from app.services import ai, title_match
+from app.services import ai, genre_match, title_match
 from app.services.assembly import CATEGORIES, MOMENTS, WEEKDAY_NAMES, parse_time
 from app.utils import week_dates
 
@@ -136,6 +136,13 @@ def _most_relevant(items: list, title, message: str, started=lambda item: False)
     return sorted(items, key=score, reverse=True)[:MAX_ITEMS]
 
 
+# Mots (sans accents) qui montrent que le message décrit un projet de développement
+PROJECT_WORDS = re.compile(
+    r"\b(projets?|appli|applications?|coder|code|developper|programmer|programme|scripts?|"
+    r"bot|logiciel|outil|site|plugin|api)\b"
+)
+
+
 def _talks_about_outings(db: Session, message: str) -> bool:
     """Le message évoque-t-il une sortie, en général ou par le nom d'une des tiennes ?"""
     text = _words(message)
@@ -221,19 +228,40 @@ def create_week(
     films = known("films_series", media.filter(models.MediaItem.type != models.MediaType.JEU_VIDEO))
     skills = known("competences", db.query(models.SkillGoal))
 
-    # Les titres cités sont aussi cherchés par le code : un petit modèle en manque.
+    # Ce que le message demande explicitement, repéré par le code, remplace les
+    # choix du modèle : un petit modèle en oublie, et en ajoute de son cru.
     cited = title_match.mentioned(message, media.all())
-    missed = [m for m in cited if m.id not in games + films]
-    for item in cited:
-        is_game = item.type == models.MediaType.JEU_VIDEO
-        chosen = games if is_game else films
-        if item.id not in chosen:
-            chosen.append(item.id)
-        category = "jeu" if is_game else "film_serie"
-        shares[category] = shares[category] or 10
-    if missed:
-        # Le résumé de l'IA ignore ces titres (voire les dit absents) : on le remplace.
-        resume = "Titres reconnus dans ta bibliothèque : " + ", ".join(m.titre for m in cited) + "."
+    cited_games = [m.id for m in cited if m.type == models.MediaType.JEU_VIDEO]
+    cited_films = [m.id for m in cited if m.type != models.MediaType.JEU_VIDEO]
+    playable = media.filter(
+        models.MediaItem.type == models.MediaType.JEU_VIDEO,
+        models.MediaItem.statut != models.MediaStatus.TERMINE,
+    ).all()
+    genres = [] if cited_games else genre_match.requested_genres(message, playable)
+    of_genre = [g.id for g in genre_match.games_matching(playable, genres)] if genres else []
+
+    overridden = (cited_films and set(films) != set(cited_films)) or (cited_games and set(games) != set(cited_games))
+    games = cited_games or of_genre or games
+    films = cited_films or films
+    # Plusieurs jeux du genre demandé : un seul est tiré au sort parmi eux.
+    game_count = 1 if of_genre else (len(games) or 1)
+    if cited_games or of_genre:
+        shares["jeu"] = shares["jeu"] or 10
+    if cited_films:
+        shares["film_serie"] = shares["film_serie"] or 10
+    if overridden or genres:
+        # Le résumé du modèle ne correspond plus à ce qui est retenu.
+        notes = []
+        if cited:
+            notes.append("Titres reconnus dans ta bibliothèque : " + ", ".join(m.titre for m in cited) + ".")
+        if of_genre:
+            names = [g.titre for g in playable if g.id in of_genre]
+            listed = ", ".join(names[:5]) + ("…" if len(names) > 5 else "")
+            notes.append(f"Jeu « {', '.join(genres)} » tiré au sort parmi : {listed}.")
+        elif genres:
+            notes.append(f"Aucun jeu ne réunit les genres « {', '.join(genres)} ».")
+        resume = " ".join(notes)
+
     # Un petit modèle invente volontiers des sorties : ce qu'il en dit n'est pris
     # en compte que si le message en parle. Sinon le réglage du formulaire fait foi.
     outings_mentioned = _talks_about_outings(db, message)
@@ -285,14 +313,18 @@ def create_week(
         recurring_constraints_actives=json.dumps([r.id for r in recurring if r.id not in cancelled]),
         # Des titres demandés sont pris tels quels ; sinon un choix automatique.
         jeu_mode="aleatoire" if games else "priorise",
-        nombre_jeux=(len(games) or 1) if shares["jeu"] else 0,
+        nombre_jeux=game_count if shares["jeu"] else 0,
         loisir_jeu_media_ids=json.dumps(games),
         film_serie_mode="aleatoire" if films else "priorise",
         nombre_films_series=(len(films) or 1) if shares["film_serie"] else 0,
         loisir_film_serie_media_ids=json.dumps(films),
         dev_mode="manuel" if skills else "aleatoire",
         projet_dev_skill_ids=json.dumps(skills),
-        notes_projet_dev=str(understood.get("idee_projet") or "").strip(),
+        # Sinon le modèle transforme n'importe quelle tâche ("emballer les
+        # cadeaux") en idée de projet, qui s'impose ensuite à l'IA.
+        notes_projet_dev=(
+            str(understood.get("idee_projet") or "").strip() if PROJECT_WORDS.search(_words(message)) else ""
+        ),
     )
     for e in exceptions:
         weekly_input.exceptional_constraints.append(models.ExceptionalConstraint(
