@@ -41,6 +41,7 @@ class MediaItemCreate(BaseModel):
 class MediaItemOut(MediaItemCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    url: Optional[str] = None
     created_at: datetime
 
 
@@ -71,6 +72,9 @@ class OutingCreate(BaseModel):
 class OutingOut(OutingCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    url: Optional[str] = None
+    date_debut: Optional[date] = None
+    date_fin: Optional[date] = None
     created_at: datetime
 
 

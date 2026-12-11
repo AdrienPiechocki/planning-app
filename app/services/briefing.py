@@ -7,6 +7,8 @@ vérifiée ici (identifiants existants, jours et heures valides), puis devient u
 `WeeklyInput` que les algorithmes de planification exécutent.
 """
 import json
+import re
+import unicodedata
 from datetime import date
 
 from sqlalchemy.orm import Session
@@ -17,6 +19,9 @@ from app.services.assembly import CATEGORIES, MOMENTS, WEEKDAY_NAMES, parse_time
 from app.utils import week_dates
 
 DEFAULT_SHARES = {"jeu": 35, "film_serie": 25, "projet_dev": 40}
+# Une bibliothèque importée peut compter des centaines de titres : au-delà, l'IA
+# ne reçoit que les plus pertinents pour le message.
+MAX_ITEMS = 60
 
 
 def _object(properties: dict) -> dict:
@@ -106,17 +111,45 @@ def default_outing_count(db: Session) -> int:
     return 1 if db.query(models.Outing).filter(models.Outing.faite.is_(False)).count() else 0
 
 
-def build_context(db: Session) -> str:
+def _words(text: str) -> str:
+    """Minuscules, sans accents ni ponctuation."""
+    plain = unicodedata.normalize("NFKD", text.casefold()).encode("ascii", "ignore").decode()
+    return " ".join(re.findall(r"[a-z0-9]+", plain))
+
+
+def _most_relevant(items: list, title, message: str, started=lambda item: False) -> list:
+    """Les titres cités dans le message d'abord, puis ceux en cours, dans la limite de MAX_ITEMS."""
+    text = f" {_words(message)} "
+    said = set(text.split())
+
+    def score(item) -> float:
+        name = _words(title(item))
+        long_words = [w for w in name.split() if len(w) >= 4]
+        partial = sum(w in said for w in long_words) / len(long_words) if long_words else 0
+        return 3 * bool(name and f" {name} " in text) + 2 * partial + started(item)
+
+    return sorted(items, key=score, reverse=True)[:MAX_ITEMS]
+
+
+def build_context(db: Session, message: str = "") -> str:
     """Le contenu de la base utile pour comprendre le message."""
     media = db.query(models.MediaItem).filter(models.MediaItem.statut != models.MediaStatus.TERMINE).all()
+
+    def relevant(items):
+        return _most_relevant(items, lambda m: m.titre, message,
+                              lambda m: m.statut == models.MediaStatus.EN_COURS)
+
+    games = relevant([m for m in media if m.type == models.MediaType.JEU_VIDEO])
+    films = relevant([m for m in media if m.type != models.MediaType.JEU_VIDEO])
+    outings = _most_relevant(db.query(models.Outing).all(), lambda o: o.nom, message, lambda o: not o.faite)
     data = {
-        "jeux": [{"id": m.id, "titre": m.titre, "statut": m.statut.value}
-                 for m in media if m.type == models.MediaType.JEU_VIDEO],
+        "jeux": [{"id": m.id, "titre": m.titre, "statut": m.statut.value} for m in games],
         "films_series": [{"id": m.id, "titre": m.titre, "type": m.type.value, "statut": m.statut.value}
-                         for m in media if m.type != models.MediaType.JEU_VIDEO],
+                         for m in films],
         "sorties": [{"id": o.id, "nom": o.nom, "type": o.type, "lieu": o.lieu,
-                     "departement": models.IDF_DEPARTMENTS.get(o.departement), "deja_faite": o.faite}
-                    for o in db.query(models.Outing)],
+                     "departement": models.IDF_DEPARTMENTS.get(o.departement), "deja_faite": o.faite,
+                     **({"jusqu_au": o.date_fin.isoformat()} if o.date_fin else {})}
+                    for o in outings],
         "competences": [{"id": s.id, "nom": s.nom, "niveau": s.niveau_actuel,
                          "envie_apprentissage": s.est_envie_apprentissage}
                         for s in db.query(models.SkillGoal)],
@@ -133,7 +166,7 @@ def build_context(db: Session) -> str:
 def interpret(db: Session, message: str, shares: dict, outing_count: int) -> dict:
     """Demande à l'IA de lire le message. Lève `ai.OllamaError` en cas d'échec."""
     user_prompt = (
-        f"Base de données :\n{build_context(db)}\n\n"
+        f"Base de données :\n{build_context(db, message)}\n\n"
         f"Répartition actuelle : {json.dumps(shares)}\n"
         f"Nombre de sorties actuel : {outing_count}\n\n"
         f"Message de l'utilisateur :\n{message}"

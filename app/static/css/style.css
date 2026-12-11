@@ -289,7 +289,7 @@ button:hover, .btn:hover { border-color: var(--accent-recurrent); transform: tra
 
 .block-card__title { font-weight: 600; margin: 0.3rem 0 0.15rem; }
 .block-card__time { font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted); }
-.block-card__desc { font-size: 0.85rem; color: var(--text-muted); margin: 0.3rem 0 0; }
+.block-card__desc { font-size: 0.85rem; color: var(--text-muted); margin: 0.3rem 0 0; overflow-wrap: anywhere; }
 .block-card__actions { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
 
 .empty-day { color: var(--text-muted); font-size: 0.8rem; font-style: italic; padding: 0.5rem 0; }
@@ -355,3 +355,12 @@ tr:last-child td { border-bottom: none; }
 
 /* ---------- Message de la semaine ---------- */
 .message-input { min-height: 9rem; }
+
+/* ---------- Import et agenda ---------- */
+.btn-link { font-family: var(--font-mono); font-size: 0.85rem; color: var(--accent-recurrent); }
+.stack > * { margin-bottom: 1.25rem; }
+input[type=file], input[type=search] { color: var(--text-primary); }
+input[type=search] {
+  width: 100%; background: var(--bg-primary); border: 1px solid var(--border-color);
+  border-radius: var(--radius); padding: 0.55rem 0.7rem; font-size: 0.95rem;
+}

@@ -119,7 +119,7 @@ def build_loisir_activity(media_item: models.MediaItem, notes_libres: str = "") 
         max_sessions = 1 if max_sessions is None else min(max_sessions, 1)
     return {
         "titre": f"{verbe} {media_item.titre}",
-        "description": notes_libres.strip(),
+        "description": " — ".join(filter(None, [notes_libres.strip(), media_item.url])),
         "categorie": "loisir",
         "duree_minutes": media_item.duree_session_minutes or BLOCK_TARGET_MINUTES,
         "max_sessions": max_sessions,
@@ -178,7 +178,7 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
     preferences = json.loads(weekly_input.preferences or "[]")
 
     # Les sorties d'abord : le reste s'organise autour.
-    outings = select_outings(db, json.loads(weekly_input.sortie_ids or "[]"), weekly_input.nombre_sorties)
+    outings = select_outings(db, json.loads(weekly_input.sortie_ids or "[]"), weekly_input.nombre_sorties, days)
     outing_blocks, unplaced = place_outings(days, imperatives, outings, preferences)
     occupied = imperatives + outing_blocks + compute_pause_slots(days)
 
@@ -217,7 +217,7 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
     if weekly_input.nombre_sorties > len(outings):
         warnings.append("Pas assez de sorties à faire dans ta liste.")
     for outing in unplaced:
-        warnings.append(f"Pas de créneau assez long pour la sortie « {outing.nom} ».")
+        warnings.append(f"Pas de créneau cette semaine pour la sortie « {outing.nom} ».")
     planning.generation_warning = " ".join(warnings) or None
 
 

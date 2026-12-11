@@ -12,7 +12,7 @@ from app.auth import BasicAuthMiddleware
 from app.config import settings
 from app.database import engine
 from app.migrate import run_migrations
-from app.routers import constraints, media, outings, skills, planning, web
+from app.routers import constraints, imports, media, outings, skills, planning, web
 from app.services import nextcloud_service
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,7 @@ app.include_router(outings.router)
 app.include_router(skills.router)
 app.include_router(planning.router)
 app.include_router(web.router)
+app.include_router(imports.router)
 
 
 @app.get("/api/health", tags=["Santé"])

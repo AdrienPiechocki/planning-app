@@ -1,4 +1,4 @@
-<td data-label="Titre">{{ item.titre }}</td>
+<td data-label="Titre">{% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.titre }} ↗</a>{% else %}{{ item.titre }}{% endif %}</td>
 <td data-label="Type">{{ item.type.value }}</td>
 <td data-label="Statut"><span class="status-pill">{{ item.statut.value }}</span></td>
 <td class="muted" data-label="Durée session">{{ item.duree_session_minutes }} min</td>

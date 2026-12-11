@@ -38,6 +38,7 @@ http://127.0.0.1:8000/docs.
 | `/sorties` | Musées, balades, expos... en Île-de-France |
 | `/skills` | Compétences et envies d'apprentissage |
 | `/projets` | Historique des projets proposés et leur statut |
+| `/import` | Import des jeux (Ludodex), films et séries (Nextcloud) et compétences (CV) |
 | `/constraints` | Impératifs récurrents |
 
 Sur un planning en brouillon :
@@ -94,6 +95,26 @@ Si Ollama est indisponible, le message ne peut pas être lu : rien n'est
 enregistré. Avec un message vide, le planning est généré avec les réglages
 automatiques.
 
+## Imports
+
+Réimporter met à jour sans créer de doublons.
+
+- **Jeux (Ludodex)** : envoie `games.db`, ou, si l'application tourne sur la même
+  machine, importe-le directement. Par défaut seuls les jeux installés, en cours
+  ou favoris sont pris ; les jeux masqués et abandonnés sont ignorés.
+- **Films et séries (Nextcloud)** : donne l'adresse d'un dossier (copiée depuis le
+  navigateur), un lien de partage de ton serveur ou son chemin. Chaque titre garde
+  un lien vers Nextcloud, repris dans le planning et l'agenda.
+- **Compétences (CV)** : PDF ou texte, lu par Ollama. Tu valides la liste avant
+  qu'elle soit enregistrée, et le fichier n'est pas conservé.
+
+## Que faire à Paris
+
+Sur `/sorties/agenda`, cherche dans
+[l'agenda open data de la Ville de Paris](https://opendata.paris.fr/explore/dataset/que-faire-a-paris-/)
+par semaine, mot-clé, catégorie ou gratuité. Un événement ajouté rejoint tes
+sorties ; il n'est planifié qu'à ses dates, et un spectacle garde son horaire.
+
 ## Configuration (`.env`)
 
 | Variable | Défaut | Rôle |
@@ -105,6 +126,7 @@ automatiques.
 | `OLLAMA_TIMEOUT_SECONDS` | `600` | Délai maximal d'une génération |
 | `NEXTCLOUD_URL`, `NEXTCLOUD_USERNAME`, `NEXTCLOUD_APP_PASSWORD` | vides | Accès Nextcloud |
 | `NEXTCLOUD_CALENDAR_NAME` | `planning` | Agenda cible (créé s'il n'existe pas) |
+| `LUDODEX_DB_PATH` | `~/.local/share/ludodex/games.db` | Base Ludodex locale |
 | `DAY_START_TIME`, `DAY_END_TIME` | `10:00`, `22:30` | Plage horaire à remplir |
 | `PAUSE_TIMES` | `12:30,16:00,20:00` | Début des pauses |
 | `PAUSE_DURATION_MINUTES` | `30` | Durée des pauses |
@@ -194,6 +216,8 @@ app/
 │   ├── planning_service.py  # orchestration de la génération
 │   ├── briefing.py          # compréhension du message
 │   ├── outings.py           # choix et placement des sorties
+│   ├── paris_events.py      # agenda « Que faire à Paris »
+│   ├── ludodex.py, nextcloud_media.py, cv.py  # imports
 │   ├── selection.py         # choix des sujets de la semaine
 │   ├── ai.py                # idée de projet via Ollama
 │   ├── assembly.py          # répartition sur les créneaux libres

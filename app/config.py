@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen4:35b-a3b"
     ollama_timeout_seconds: int = 600  # un gros modèle sur CPU peut être très lent
 
+    # Base de Ludodex, pour l'import en un clic quand l'app tourne sur la même machine
+    ludodex_db_path: str = "~/.local/share/ludodex/games.db"
+
     # Plage horaire à remplir et pauses fixes à respecter (recherche/dev/loisir)
     day_start_time: str = "10:00"
     day_end_time: str = "22:30"

@@ -1,4 +1,7 @@
-<td data-label="Nom">{{ item.nom }}</td>
+<td data-label="Nom">
+  {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.nom }}</a>{% else %}{{ item.nom }}{% endif %}
+  {% if item.date_fin %}<div class="muted small">jusqu'au {{ item.date_fin.strftime('%d/%m/%Y') }}</div>{% endif %}
+</td>
 <td data-label="Type">{{ types.get(item.type, item.type) }}</td>
 <td data-label="Lieu">{% if item.lieu %}{{ item.lieu }}, {% endif %}{{ departments.get(item.departement) }} ({{ item.departement }})</td>
 <td class="muted" data-label="Durée">{{ item.duree_minutes }} min</td>

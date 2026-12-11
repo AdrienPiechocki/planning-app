@@ -114,6 +114,10 @@ class MediaItem(Base):
     duree_session_minutes = Column(Integer, default=90)  # durée cible d'une session de cette activité
     sessions_restantes = Column(Integer, nullable=True)  # optionnel : plafonne le nb de séances/semaine (ex: épisodes restants)
     notes = Column(Text, default="")
+    # Renseignés pour les éléments importés
+    source = Column(String(20), nullable=True)  # "ludodex" ou "nextcloud"
+    external_id = Column(String(500), nullable=True)  # identifiant dans la source
+    url = Column(String(1000), nullable=True)  # lien pour ouvrir le fichier
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -244,4 +248,10 @@ class Outing(Base):
     duree_minutes = Column(Integer, nullable=False, default=180)  # trajet compris
     faite = Column(Boolean, nullable=False, default=False)
     notes = Column(Text, default="")
+    # Renseignés pour les événements venus de « Que faire à Paris »
+    source_id = Column(String(50), nullable=True)
+    url = Column(String(1000), nullable=True)
+    date_debut = Column(Date, nullable=True)
+    date_fin = Column(Date, nullable=True)
+    horaires = Column(Text, nullable=True)  # séances : "début_fin;début_fin;..."
     created_at = Column(DateTime, default=datetime.utcnow)

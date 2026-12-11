@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Que faire à Paris{% endblock %}
+{% block content %}
+
+<div class="eyebrow"><a href="/sorties">← Mes sorties</a></div>
+<h1>Que faire à Paris</h1>
+<p class="muted small">Agenda open data de la Ville de Paris, limité à l'Île-de-France. Un événement ajouté rejoint tes sorties et n'est planifié qu'à ses dates.</p>
+
+<form method="get" action="/sorties/agenda" class="list-add-form card" style="margin-top: 1.5rem;">
+  <div class="field"><label for="semaine">Semaine du</label><input type="date" id="semaine" name="semaine" value="{{ filters.semaine }}"></div>
+  <div class="field"><label for="q">Recherche</label><input type="search" id="q" name="q" value="{{ filters.q }}" placeholder="photo, jazz, jardin..."></div>
+  <div class="field">
+    <label for="categorie">Catégorie</label>
+    <select id="categorie" name="categorie">
+      <option value="">Toutes</option>
+      {% for c in categories %}<option value="{{ c }}" {{ 'selected' if filters.categorie == c else '' }}>{{ c|capitalize }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="checkbox-row" style="margin-bottom: 0;">
+    <input type="checkbox" id="gratuit" name="gratuit" value="true" {{ 'checked' if gratuit else '' }}>
+    <label for="gratuit">Gratuit</label>
+  </div>
+  <button type="submit" class="btn-primary">Chercher</button>
+</form>
+
+{% if error %}
+<div class="banner banner--warning">⚠ {{ error }}</div>
+{% elif not events %}
+<p class="muted">Aucun événement trouvé.</p>
+{% endif %}
+
+<div class="stack">
+  {% for e in events %}
+  <div class="card">
+    <div class="block-card__title">
+      {% if e.url %}<a href="{{ e.url }}" target="_blank" rel="noopener">{{ e.nom }}</a>{% else %}{{ e.nom }}{% endif %}
+    </div>
+    <div class="muted small">
+      {{ e.lieu }} ({{ e.departement }}){% if e.date_fin %} · jusqu'au {{ e.date_fin.strftime('%d/%m/%Y') }}{% endif %}{% if e.prix %} · {{ e.prix }}{% endif %}{% if e.tags %} · {{ e.tags|join(', ') }}{% endif %}
+    </div>
+    {% if e.resume %}<p class="small">{{ e.resume }}</p>{% endif %}
+    {% if e.id in added %}
+      <span class="status-pill">✓ dans tes sorties</span>
+    {% else %}
+      <form method="post" action="/sorties/agenda/ajouter">
+        <input type="hidden" name="event_id" value="{{ e.id }}">
+        <input type="hidden" name="retour" value="{{ query }}&page={{ page }}">
+        <button type="submit" class="btn-sm">+ Ajouter à mes sorties</button>
+      </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<p style="margin-top: 1.5rem; display: flex; gap: 1.5rem;">
+  {% if page > 1 %}<a class="btn-link" href="/sorties/agenda?{{ query }}&page={{ page - 1 }}">← Précédent</a>{% endif %}
+  {% if has_next %}<a class="btn-link" href="/sorties/agenda?{{ query }}&page={{ page + 1 }}">Suivant →</a>{% endif %}
+</p>
+
+{% endblock %}

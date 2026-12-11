@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Importer{% endblock %}
+{% block content %}
+
+<div class="eyebrow">Remplir la base</div>
+<h1>Importer</h1>
+
+{% if success %}<div class="banner banner--success" style="margin-top: 1rem;">✓ {{ success }}</div>{% endif %}
+{% if error %}<div class="banner banner--warning" style="margin-top: 1rem;">⚠ {{ error }}</div>{% endif %}
+
+{% if found_skills %}
+<form method="post" action="/import/cv/confirm" class="card" style="margin-top: 1rem; margin-bottom: 1.5rem;">
+  <h2>Compétences trouvées dans ton CV</h2>
+  <p class="muted small">Décoche ce que tu ne veux pas, ajuste les niveaux, puis enregistre.</p>
+  {% for s in found_skills %}
+  <div class="field-row" style="align-items: center; margin-bottom: 0.5rem;">
+    <div class="checkbox-row" style="flex: 1; margin-bottom: 0;">
+      <input type="checkbox" id="choix_{{ loop.index0 }}" name="choix" value="{{ loop.index0 }}" checked>
+      <label for="choix_{{ loop.index0 }}">{{ s.nom }}</label>
+    </div>
+    <input type="hidden" name="nom" value="{{ s.nom }}">
+    <select name="niveau" aria-label="Niveau en {{ s.nom }}" style="width: auto;">
+      {% for level in levels %}<option value="{{ level }}" {{ 'selected' if s.niveau == level else '' }}>{{ level }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endfor %}
+  <button type="submit" class="btn-primary" style="margin-top: 0.75rem;">Enregistrer la sélection</button>
+</form>
+{% endif %}
+
+<div class="stack" style="margin-top: 1.5rem;">
+  <form method="post" action="/import/ludodex" enctype="multipart/form-data" class="card"
+        x-data="{ sending: false }" @submit="sending = true">
+    <h2>Jeux depuis Ludodex</h2>
+    <p class="muted small">Envoie le fichier <code>~/.local/share/ludodex/games.db</code>{% if local_ludodex %}, ou laisse vide pour lire celui de cette machine{% endif %}. Par défaut, seuls les jeux installés, en cours ou favoris sont importés. Les jeux masqués et abandonnés sont ignorés.</p>
+    <div class="field"><input type="file" name="fichier" accept=".db" aria-label="Base Ludodex" {{ '' if local_ludodex else 'required' }}></div>
+    <div class="checkbox-row">
+      <input type="checkbox" id="tout" name="tout" value="true">
+      <label for="tout">Importer toute la bibliothèque</label>
+    </div>
+    <button type="submit" class="btn-primary" :disabled="sending">Importer les jeux</button>
+  </form>
+
+  <form method="post" action="/import/nextcloud" class="card" x-data="{ sending: false }" @submit="sending = true">
+    <h2>Films et séries depuis Nextcloud</h2>
+    <p class="muted small">Colle l'adresse d'un dossier (copiée depuis le navigateur), un lien de partage, ou simplement son chemin. Films : une vidéo ou un sous-dossier par film. Séries : un sous-dossier par série.</p>
+    <div class="field"><label for="films">Dossier des films</label><input type="text" id="films" name="films" placeholder="Vidéos/Films"></div>
+    <div class="field"><label for="series">Dossier des séries</label><input type="text" id="series" name="series" placeholder="https://cloud.example.com/apps/files/files?dir=/Séries"></div>
+    <button type="submit" class="btn-primary" :disabled="sending">Importer les films et séries</button>
+  </form>
+
+  <form method="post" action="/import/cv" enctype="multipart/form-data" class="card"
+        x-data="{ sending: false }" @submit="sending = true">
+    <h2>Compétences depuis ton CV</h2>
+    <p class="muted small">PDF ou texte. L'IA locale le lit et te propose des compétences à valider ; le fichier n'est pas conservé.</p>
+    <div class="field"><input type="file" name="fichier" accept=".pdf,.txt,.md" aria-label="CV" required></div>
+    <button type="submit" class="btn-primary" :disabled="sending" x-text="sending ? 'Lecture en cours…' : 'Lire mon CV'">Lire mon CV</button>
+  </form>
+</div>
+
+{% endblock %}
