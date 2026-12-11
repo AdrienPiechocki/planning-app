@@ -158,6 +158,9 @@ class WeeklyInput(Base):
     projet_dev_skill_ids = Column(Text, default="[]")  # sélection directe pour le mode "manuel"
     # Noms cités dans le message mais absents des compétences enregistrées (JSON)
     competences_libres = Column(Text, nullable=True)
+    # "HH:MM" ; vide = les valeurs de la configuration
+    heure_lever = Column(String(5), nullable=True)
+    heure_coucher = Column(String(5), nullable=True)
 
     notes_jeu = Column(Text, default="")
     notes_film_serie = Column(Text, default="")

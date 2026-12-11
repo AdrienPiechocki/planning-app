@@ -57,13 +57,25 @@ def parse_time(value: Optional[str]) -> Optional[time_cls]:
         return None
 
 
-def _compute_free_intervals(jour: date, occupied_by_day: dict[str, list[tuple[time_cls, time_cls]]]) -> list[tuple[time_cls, time_cls]]:
+def day_bounds(lever: Optional[str] = None, coucher: Optional[str] = None) -> tuple[time_cls, time_cls]:
     """
-    Calcule les créneaux libres d'une journée (entre day_start_time et
-    day_end_time), en retirant les plages déjà occupées (impératifs + pauses).
+    Début et fin de journée, avec les valeurs de la configuration par défaut.
+    Un coucher après minuit (ou avant le lever) arrête la journée à 23:59.
     """
-    day_start = parse_time(settings.day_start_time) or time_cls(9, 0)
-    day_end = parse_time(settings.day_end_time) or time_cls(22, 0)
+    start = parse_time(lever) or parse_time(settings.day_start_time) or time_cls(9, 0)
+    end = parse_time(coucher) or parse_time(settings.day_end_time) or time_cls(22, 0)
+    return start, end if end > start else time_cls(23, 59)
+
+
+def _compute_free_intervals(
+    jour: date, occupied_by_day: dict[str, list[tuple[time_cls, time_cls]]],
+    bounds: Optional[tuple[time_cls, time_cls]] = None,
+) -> list[tuple[time_cls, time_cls]]:
+    """
+    Calcule les créneaux libres d'une journée (entre le lever et le coucher),
+    en retirant les plages déjà occupées (impératifs + pauses).
+    """
+    day_start, day_end = bounds or day_bounds()
 
     ranges = sorted(occupied_by_day.get(jour.isoformat(), []), key=lambda r: r[0])
     free: list[tuple[time_cls, time_cls]] = []
@@ -154,7 +166,9 @@ def _minutes(start: time_cls, end: time_cls) -> float:
     return (datetime.combine(anchor, end) - datetime.combine(anchor, start)).total_seconds() / 60
 
 
-def _free_slots(weekdays: list[date], occupied: list[dict]) -> list[tuple[date, time_cls, time_cls]]:
+def _free_slots(
+    weekdays: list[date], occupied: list[dict], bounds: Optional[tuple[time_cls, time_cls]] = None,
+) -> list[tuple[date, time_cls, time_cls]]:
     """Tous les créneaux libres exploitables de la semaine, dans l'ordre chronologique."""
     occupied_by_day: dict[str, list[tuple[time_cls, time_cls]]] = {}
     for o in occupied:
@@ -164,7 +178,7 @@ def _free_slots(weekdays: list[date], occupied: list[dict]) -> list[tuple[date, 
     return [
         (jour, start, end)
         for jour in weekdays
-        for start, end in _compute_free_intervals(jour, occupied_by_day)
+        for start, end in _compute_free_intervals(jour, occupied_by_day, bounds)
         if _minutes(start, end) >= BLOCK_MIN_MINUTES
     ]
 
@@ -197,6 +211,7 @@ def assemble_weekly_blocks(
     activities: dict,
     shares: Optional[dict] = None,
     preferences: Optional[list[dict]] = None,
+    bounds: Optional[tuple[time_cls, time_cls]] = None,
 ) -> list[dict]:
     """
     Répartit les activités de la semaine sur les créneaux libres.
@@ -223,7 +238,7 @@ def assemble_weekly_blocks(
         return []
     everything = [a for group in groups.values() for a in group]
 
-    slots = _free_slots(weekdays, occupied)
+    slots = _free_slots(weekdays, occupied, bounds)
     preferred = {}
     for jour, start, _end in slots:
         category = _preferred_category(jour, start, preferences)

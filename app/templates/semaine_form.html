@@ -29,6 +29,21 @@
   </div>
 
   <div class="card" style="margin-bottom: 1.25rem;">
+    <h2>Tes journées</h2>
+    <p class="muted small">Rien n'est programmé avant le lever ni après le coucher (23:59 au plus tard).</p>
+    <div class="field-row">
+      <div class="field" style="margin-bottom: 0;">
+        <label for="heure_lever">Lever</label>
+        <input type="time" id="heure_lever" name="heure_lever" value="{{ hours[0] }}" required>
+      </div>
+      <div class="field" style="margin-bottom: 0;">
+        <label for="heure_coucher">Coucher</label>
+        <input type="time" id="heure_coucher" name="heure_coucher" value="{{ hours[1] }}" required>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom: 1.25rem;">
     <h2>Répartition du temps libre</h2>
     <p class="muted small">Part visée pour chaque activité, en %. 0 = rien cette semaine. Tu peux aussi le demander dans ton message (« plus de dev, pas de film »), qui l'emporte sur ces valeurs.</p>
     <div class="field-row">

@@ -74,6 +74,7 @@ def _is_free(start: datetime, end: datetime, busy: list[tuple[datetime, datetime
 def _find_start(
     jour: date, duration: timedelta, occupied: list[dict], moment: str | None,
     window: tuple[datetime, datetime] | None = None,
+    bounds: tuple[time_cls, time_cls] | None = None,
 ) -> datetime | None:
     """Le départ possible le plus proche de l'heure visée, ou None si la journée est trop remplie."""
     opening = _at(OUTING_START)
@@ -84,6 +85,9 @@ def _find_start(
         opening = target
     if window:
         opening, closing = max(opening, window[0]), min(closing, window[1])
+    if bounds:  # ni avant le lever, ni après le coucher
+        opening, closing = max(opening, _at(bounds[0])), min(closing, _at(bounds[1]))
+        target = max(target, opening)
     # Départs candidats : l'heure visée, l'ouverture, ou juste avant/après un impératif.
     candidates = [target, opening, closing - duration]
     for start, end in busy:
@@ -97,12 +101,13 @@ def _find_start(
 
 def _find_slot(
     outing: models.Outing, jour: date, occupied: list[dict], moment: str | None,
+    bounds: tuple[time_cls, time_cls] | None = None,
 ) -> tuple[datetime, datetime] | None:
     """(début, fin) de la sortie ce jour-là, ou None si c'est impossible."""
     duration = timedelta(minutes=outing.duree_minutes)
     shows = [(s, e) for s, e in parse_occurrences(outing.horaires) if s.date() == jour]
     if not shows:
-        start = _find_start(jour, duration, occupied, moment)
+        start = _find_start(jour, duration, occupied, moment, bounds=bounds)
         return (start, start + duration) if start else None
 
     target = _at(PREFERRED_START.get(moment, DEFAULT_START))
@@ -114,7 +119,7 @@ def _find_slot(
                 return slot
         else:
             closes = _at(end.time()) if end.date() == jour else _at(time_cls(23, 59))
-            found = _find_start(jour, duration, occupied, moment, (_at(start.time()), closes))
+            found = _find_start(jour, duration, occupied, moment, (_at(start.time()), closes), bounds)
             if found:
                 return found, found + duration
     return None
@@ -122,6 +127,7 @@ def _find_slot(
 
 def place_outings(
     days: list[date], occupied: list[dict], outings: list[models.Outing], preferences: list[dict],
+    bounds: tuple[time_cls, time_cls] | None = None,
 ) -> tuple[list[dict], list[models.Outing]]:
     """
     Retourne (blocs placés, sorties qui n'ont trouvé aucun créneau).
@@ -142,7 +148,7 @@ def place_outings(
         for jour in order:
             if jour in used_days:
                 continue
-            slot = _find_slot(outing, jour, occupied, wish.get("moment"))
+            slot = _find_slot(outing, jour, occupied, wish.get("moment"), bounds)
             if slot is None:
                 continue
             start, end = slot

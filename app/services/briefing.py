@@ -14,6 +14,7 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app import models
+from app.config import settings
 from app.services import ai, genre_match, skill_match, title_match
 from app.services.assembly import CATEGORIES, MOMENTS, WEEKDAY_NAMES, parse_time
 from app.utils import week_dates
@@ -95,6 +96,17 @@ def default_shares(db: Session) -> dict:
         .first()
     )
     return json.loads(last.repartition) if last else dict(DEFAULT_SHARES)
+
+
+def default_hours(db: Session) -> tuple[str, str]:
+    """(lever, coucher) utilisés la dernière fois, sinon ceux de la configuration."""
+    last = (
+        db.query(models.WeeklyInput)
+        .filter(models.WeeklyInput.heure_lever.isnot(None))
+        .order_by(models.WeeklyInput.id.desc())
+        .first()
+    )
+    return (last.heure_lever, last.heure_coucher) if last else (settings.day_start_time, settings.day_end_time)
 
 
 def clean_shares(raw, fallback: dict) -> dict:
@@ -211,12 +223,14 @@ def _list(value) -> list:
 
 def create_week(
     db: Session, semaine_du: date, message: str, shares: dict, outing_count: int = 0,
+    hours: tuple[str, str] | None = None,
 ) -> models.WeeklyInput:
     """
     Enregistre la semaine à planifier. Sans message, aucun appel à l'IA : tous les
     impératifs récurrents s'appliquent et les sujets sont choisis automatiquement.
     """
     message = message.strip()
+    lever, coucher = hours or default_hours(db)
     understood = interpret(db, message, shares, outing_count) if message else {}
     shares = clean_shares(understood.get("repartition"), shares)
     resume = str(understood.get("resume") or "").strip()
@@ -319,6 +333,8 @@ def create_week(
         semaine_du=days[0],
         message=message,
         resume=resume,
+        heure_lever=lever,
+        heure_coucher=coucher,
         repartition=json.dumps(shares),
         preferences=json.dumps(preferences),
         inclure_weekend=include_weekend,

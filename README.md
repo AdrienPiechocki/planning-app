@@ -76,8 +76,8 @@ Sur un planning validé :
    envies d'apprentissage d'abord).
 4. **Idée de projet** (`ai.py`) : Ollama rédige un titre et une description, en
    évitant les 20 derniers projets proposés.
-5. **Assemblage** (`assembly.py`) : les créneaux libres entre `DAY_START_TIME` et
-   `DAY_END_TIME`, hors pauses, sont remplis selon la répartition. Les moments
+5. **Assemblage** (`assembly.py`) : les créneaux libres entre ton lever et ton
+   coucher (réglés dans le formulaire de la semaine), hors pauses, sont remplis selon la répartition. Les moments
    demandés sont servis en premier. Un film n'est programmé qu'une fois, et le
    nombre de séances restantes d'une série ou d'un jeu est respecté : la
    répartition obtenue peut donc s'écarter de la cible.
@@ -142,7 +142,7 @@ sorties ; il n'est planifié qu'à ses dates, et un spectacle garde son horaire.
 | `NEXTCLOUD_URL`, `NEXTCLOUD_USERNAME`, `NEXTCLOUD_APP_PASSWORD` | vides | Accès Nextcloud |
 | `NEXTCLOUD_CALENDAR_NAME` | `planning` | Agenda cible (créé s'il n'existe pas) |
 | `LUDODEX_DB_PATH` | `~/.local/share/ludodex/games.db` | Base Ludodex locale |
-| `DAY_START_TIME`, `DAY_END_TIME` | `10:00`, `22:30` | Plage horaire à remplir |
+| `DAY_START_TIME`, `DAY_END_TIME` | `10:00`, `22:30` | Lever et coucher proposés la première fois |
 | `PAUSE_TIMES` | `12:30,16:00,20:00` | Début des pauses |
 | `PAUSE_DURATION_MINUTES` | `30` | Durée des pauses |
 

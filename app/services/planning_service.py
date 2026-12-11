@@ -19,7 +19,7 @@ from app import models
 from app.services import ai
 from app.services.outings import place_outings, select_outings
 from app.services.assembly import (
-    BLOCK_TARGET_MINUTES, assemble_weekly_blocks, compute_pause_slots, parse_time, step_description,
+    BLOCK_TARGET_MINUTES, assemble_weekly_blocks, compute_pause_slots, day_bounds, parse_time, step_description,
 )
 from app.services.selection import select_project_skills, select_weekly_subjects
 from app.utils import WEEKDAY_NAMES_FR, week_dates
@@ -185,7 +185,8 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
 
     # Les sorties d'abord : le reste s'organise autour.
     outings = select_outings(db, json.loads(weekly_input.sortie_ids or "[]"), weekly_input.nombre_sorties, days)
-    outing_blocks, unplaced = place_outings(days, imperatives, outings, preferences)
+    bounds = day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher)
+    outing_blocks, unplaced = place_outings(days, imperatives, outings, preferences, bounds)
     occupied = imperatives + outing_blocks + compute_pause_slots(days)
 
     subjects = select_weekly_subjects(db, weekly_input)
@@ -200,7 +201,7 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
         "projet_dev": [_project_activity(project)] if project else [],
     }
     blocks = outing_blocks + assemble_weekly_blocks(
-        days, occupied, activities, shares=shares, preferences=preferences,
+        days, occupied, activities, shares=shares, preferences=preferences, bounds=bounds,
     )
     _add_blocks(db, planning, blocks)
     if project:
@@ -296,7 +297,10 @@ def regenerate_project(db: Session, planning: models.GeneratedPlanning) -> model
         # Aucun créneau dev (échec précédent) : on utilise le temps encore libre.
         days = _days(weekly_input)
         occupied = _occupied_by_blocks(planning.blocks) + compute_pause_slots(days)
-        blocks = assemble_weekly_blocks(days, occupied, {"projet_dev": [_project_activity(project)]})
+        blocks = assemble_weekly_blocks(
+            days, occupied, {"projet_dev": [_project_activity(project)]},
+            bounds=day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher),
+        )
         if not blocks:
             planning.generation_warning = "Aucun créneau libre pour placer le projet dev."
             return planning
