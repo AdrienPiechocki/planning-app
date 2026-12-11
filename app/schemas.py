@@ -3,11 +3,13 @@ Schémas Pydantic (validation entrée/sortie API).
 Un schéma "Create" pour ce qu'on reçoit, un schéma simple pour ce qu'on renvoie.
 """
 from datetime import date, time, datetime
-from typing import Optional
+from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import MediaType, MediaStatus, PlanningStatus, ActivityCategory
+from app.models import (
+    MediaType, MediaStatus, PlanningStatus, ActivityCategory, IDF_DEPARTMENTS, OUTING_TYPES,
+)
 
 
 # ---------- RecurringConstraint ----------
@@ -55,6 +57,23 @@ class SkillGoalOut(SkillGoalCreate):
     id: int
 
 
+# ---------- Outing (sorties) ----------
+class OutingCreate(BaseModel):
+    nom: str = Field(min_length=1, max_length=200)
+    type: Literal[tuple(OUTING_TYPES)] = "autre"
+    departement: Literal[tuple(IDF_DEPARTMENTS)]  # Île-de-France uniquement
+    lieu: str = Field(default="", max_length=200)
+    duree_minutes: int = Field(default=180, ge=30, le=600)
+    faite: bool = False
+    notes: str = ""
+
+
+class OutingOut(OutingCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    created_at: datetime
+
+
 # ---------- ExceptionalConstraint ----------
 class ExceptionalConstraintCreate(BaseModel):
     nom: str
@@ -86,6 +105,7 @@ class WeeklyInputCreate(BaseModel):
     notes_film_serie: str = ""
     notes_projet_dev: str = ""
     inclure_weekend: bool = False
+    nombre_sorties: int = Field(default=0, ge=0, le=7)
     exceptional_constraints: list[ExceptionalConstraintCreate] = []
 
 
@@ -106,6 +126,7 @@ class WeeklyInputOut(BaseModel):
     notes_film_serie: str
     notes_projet_dev: str
     inclure_weekend: bool
+    nombre_sorties: int
     created_at: datetime
     exceptional_constraints: list[ExceptionalConstraintOut] = []
 

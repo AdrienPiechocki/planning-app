@@ -12,7 +12,7 @@ from app.auth import BasicAuthMiddleware
 from app.config import settings
 from app.database import engine
 from app.migrate import run_migrations
-from app.routers import constraints, media, skills, planning, web
+from app.routers import constraints, media, outings, skills, planning, web
 from app.services import nextcloud_service
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,7 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 app.include_router(constraints.router)
 app.include_router(media.router)
+app.include_router(outings.router)
 app.include_router(skills.router)
 app.include_router(planning.router)
 app.include_router(web.router)

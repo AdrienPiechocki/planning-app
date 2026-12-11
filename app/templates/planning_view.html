@@ -67,6 +67,16 @@
   {% endif %}
 </div>
 
+<div class="card" style="margin-bottom: 1.5rem;">
+  {% if planning.weekly_input.message %}
+  <p class="muted small" style="margin-top: 0;">« {{ planning.weekly_input.message }} »</p>
+  {% endif %}
+  {% if planning.weekly_input.resume %}<p>{{ planning.weekly_input.resume }}</p>{% endif %}
+  <div class="small muted">
+    {% for label, h in hours %}{{ label }} : <strong>{{ '%g'|format(h) }} h</strong>{% if not loop.last %} · {% endif %}{% endfor %}
+  </div>
+</div>
+
 <div class="planning-grid planning-grid--{{ days|length }}">
   {% for jour, nom in days %}
   <div class="day-column">
@@ -99,6 +109,7 @@
           <select name="categorie">
             <option value="loisir">Loisir</option>
             <option value="projet_dev">Projet dev</option>
+            <option value="sortie">Sortie</option>
             <option value="imperatif_recurrent">Impératif récurrent</option>
             <option value="imperatif_exceptionnel">Impératif exceptionnel</option>
           </select>

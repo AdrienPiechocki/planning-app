@@ -1,5 +1,5 @@
 """
-Rédaction de l'idée de projet dev par Ollama : la seule chose confiée à l'IA.
+Appels à Ollama, et rédaction de l'idée de projet dev.
 
 La réponse est contrainte par un schéma JSON (« structured outputs »), Ollama
 garantit donc sa forme.
@@ -73,7 +73,7 @@ def build_dev_prompt(skills: list["models.SkillGoal"], notes_libres: str = "", d
     return "\n".join(lines)
 
 
-def call_ollama(system_prompt: str, user_prompt: str) -> str:
+def call_ollama(system_prompt: str, user_prompt: str, schema: dict = PROJECT_SCHEMA) -> str:
     """Appelle l'API chat d'Ollama avec une sortie contrainte, retourne le contenu brut."""
     url = f"{settings.ollama_base_url}/api/chat"
     payload = {
@@ -82,14 +82,14 @@ def call_ollama(system_prompt: str, user_prompt: str) -> str:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
-        "format": PROJECT_SCHEMA,
+        "format": schema,
         "stream": False,
         # Qwen4 "réfléchit" par défaut, ce qui consommerait num_predict avant le JSON.
         "think": False,
         "options": {
             "temperature": 0.7,
-            "num_predict": 1024,
-            "num_ctx": 4096,
+            "num_predict": 2048,
+            "num_ctx": 8192,  # le message est accompagné du contenu de la bibliothèque
         },
     }
     try:

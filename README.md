@@ -2,8 +2,9 @@
 
 Génère un planning hebdomadaire à partir de tes impératifs, de ta bibliothèque
 (jeux, films, séries) et de tes envies d'apprentissage, puis le synchronise avec
-un agenda Nextcloud. Une IA locale (Ollama) propose l'idée de projet de
-développement de la semaine ; tout le reste est calculé par des algorithmes.
+un agenda Nextcloud. Tu décris ta semaine en quelques phrases ; une IA locale
+(Ollama) les comprend et propose l'idée de projet de développement. Le placement
+dans l'agenda est calculé par un algorithme.
 
 ## Démarrage rapide
 
@@ -31,9 +32,10 @@ http://127.0.0.1:8000/docs.
 
 | Page | Rôle |
 |---|---|
-| `/semaine` | Formulaire de préparation : impératifs, envies, projet dev, week-end en option |
+| `/semaine` | Ton message pour la semaine et la répartition du temps |
 | `/planning/{id}` | Grille de la semaine, modifiable tant que le planning n'est pas validé |
 | `/media` | Bibliothèque de jeux, films et séries |
+| `/sorties` | Musées, balades, expos... en Île-de-France |
 | `/skills` | Compétences et envies d'apprentissage |
 | `/projets` | Historique des projets proposés et leur statut |
 | `/constraints` | Impératifs récurrents |
@@ -54,23 +56,43 @@ Sur un planning validé :
 
 ## Comment un planning est construit
 
-1. **Impératifs** : les impératifs récurrents cochés et les exceptionnels sont
-   placés tels quels. Un impératif récurrent sans jour précis s'applique du lundi
-   au vendredi ; un impératif fixé au samedi ou au dimanche n'apparaît que si le
-   week-end est inclus.
-2. **Sujets** (`selection.py`) : pour les jeux et les films/séries, soit une
-   sélection priorisée (« en cours » avant « à faire »), soit un tirage parmi
-   ceux que tu coches. Pour le projet, une compétence au hasard (envies
-   d'apprentissage d'abord) ou ta propre sélection.
-3. **Idée de projet** (`ai.py`) : Ollama rédige un titre et une description, en
+1. **Ton message** (`briefing.py`), par exemple : « J'ai un entretien mardi à 14h.
+   Je veux surtout avancer sur Rust, finir Outer Wilds, et regarder un film
+   vendredi soir. » L'IA reçoit ta bibliothèque, tes compétences et tes
+   impératifs récurrents, et en tire : les titres et compétences demandés, les
+   rendez-vous, les impératifs récurrents annulés, les moments souhaités, la
+   répartition et le week-end. Elle ne modifie pas ta bibliothèque. Un résumé de
+   ce qu'elle a compris s'affiche sur le planning.
+2. **Impératifs** : les rendez-vous et les impératifs récurrents sont placés tels
+   quels. Un impératif récurrent sans jour précis s'applique du lundi au vendredi.
+3. **Sujets** (`selection.py`) : ce que tu n'as pas précisé est choisi
+   automatiquement (« en cours » avant « à faire » ; une compétence au hasard,
+   envies d'apprentissage d'abord).
+4. **Idée de projet** (`ai.py`) : Ollama rédige un titre et une description, en
    évitant les 20 derniers projets proposés.
-4. **Assemblage** (`assembly.py`) : les activités sont réparties en alternance sur
-   les créneaux libres entre `DAY_START_TIME` et `DAY_END_TIME`, hors pauses. Un
-   film n'est programmé qu'une fois ; le nombre de séances restantes d'une série
-   ou d'un jeu est respecté.
+5. **Assemblage** (`assembly.py`) : les créneaux libres entre `DAY_START_TIME` et
+   `DAY_END_TIME`, hors pauses, sont remplis selon la répartition. Les moments
+   demandés sont servis en premier. Un film n'est programmé qu'une fois, et le
+   nombre de séances restantes d'une série ou d'un jeu est respecté : la
+   répartition obtenue peut donc s'écarter de la cible.
 
-Si Ollama est indisponible, le planning est quand même créé, sans projet dev, avec
-un avertissement.
+### Sorties
+
+Tu les ajoutes sur `/sorties`, avec leur département (Île-de-France uniquement) et
+leur durée, trajet compris. Chaque semaine, tu choisis combien en programmer, ou
+tu le dis dans ton message (« je veux aller au musée d'Orsay samedi »). Une sortie
+est placée d'un seul tenant entre 10:00 et 20:00 (plus tard si tu la demandes le
+soir), au plus une par jour, de préférence le week-end s'il est inclus. Elle peut
+chevaucher les pauses, jamais les impératifs. Une sortie cochée « déjà faite »
+n'est plus proposée, sauf si tu la demandes.
+
+La répartition (jeux, films/séries, projet dev, en %) se règle sous le message ;
+la dernière utilisée est proposée la fois suivante. Une demande dans le message
+(« plus de dev, pas de film ») l'emporte.
+
+Si Ollama est indisponible, le message ne peut pas être lu : rien n'est
+enregistré. Avec un message vide, le planning est généré avec les réglages
+automatiques.
 
 ## Configuration (`.env`)
 
@@ -170,6 +192,8 @@ app/
 │   └── *.py                 # API JSON
 ├── services/
 │   ├── planning_service.py  # orchestration de la génération
+│   ├── briefing.py          # compréhension du message
+│   ├── outings.py           # choix et placement des sorties
 │   ├── selection.py         # choix des sujets de la semaine
 │   ├── ai.py                # idée de projet via Ollama
 │   ├── assembly.py          # répartition sur les créneaux libres

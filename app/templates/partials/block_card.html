@@ -3,6 +3,7 @@
     {%- if block.categorie.value == 'imperatif_recurrent' -%}Récurrent
     {%- elif block.categorie.value == 'imperatif_exceptionnel' -%}Exceptionnel
     {%- elif block.categorie.value == 'projet_dev' -%}Dev
+    {%- elif block.categorie.value == 'sortie' -%}Sortie
     {%- else -%}Loisir{%- endif -%}
   </span>
   {% if block.heure_debut and block.heure_fin %}

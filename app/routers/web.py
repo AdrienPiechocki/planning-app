@@ -1,20 +1,20 @@
-import json
 from datetime import date, time as time_cls
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Request, Form
+from fastapi import APIRouter, Depends, HTTPException, Request, Form
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, HTMLResponse
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app import models
+from app import models, schemas
 from app.utils import next_monday, week_dates, WEEKDAY_NAMES_FR
 from app.web_templates import templates
 from app.services.planning_service import (
     generate_planning as generate_planning_service, regenerate_llm_blocks, regenerate_project,
 )
-from app.services import nextcloud_service
+from app.services import ai, briefing, nextcloud_service
 
 router = APIRouter(include_in_schema=False)
 
@@ -39,114 +39,86 @@ def home():
 
 
 # ---------------------------------------------------------------------------
-# Saisie hebdomadaire (le formulaire du week-end)
+# Préparation de la semaine : un message pour l'IA
 # ---------------------------------------------------------------------------
-@router.get("/semaine", response_class=HTMLResponse)
-def semaine_form(request: Request, db: Session = Depends(get_db)):
-    recurring = db.query(models.RecurringConstraint).filter_by(actif=True).all()
-    jeux = (
-        db.query(models.MediaItem)
-        .filter(
-            models.MediaItem.type == models.MediaType.JEU_VIDEO,
-            models.MediaItem.statut != models.MediaStatus.TERMINE,
-        )
-        .order_by(models.MediaItem.titre)
-        .all()
-    )
-    films_series = (
-        db.query(models.MediaItem)
-        .filter(
-            models.MediaItem.type.in_([models.MediaType.FILM, models.MediaType.SERIE]),
-            models.MediaItem.statut != models.MediaStatus.TERMINE,
-        )
-        .order_by(models.MediaItem.titre)
-        .all()
-    )
-    skill_goals = db.query(models.SkillGoal).order_by(models.SkillGoal.nom).all()
+SHARE_LABELS = [("jeu", "Jeux"), ("film_serie", "Films & séries"), ("projet_dev", "Projet dev")]
+
+
+def _semaine_page(request: Request, db: Session, *, semaine_du: str, message: str = "",
+                  shares: dict | None = None, outing_count: int | None = None, error: str | None = None):
     recent_inputs = (
         db.query(models.WeeklyInput).order_by(models.WeeklyInput.semaine_du.desc()).limit(5).all()
     )
     return templates.TemplateResponse(request, "semaine_form.html", {
         "active": "semaine",
-        "recurring_constraints": recurring,
-        "jeux": jeux,
-        "films_series": films_series,
-        "skill_goals": skill_goals,
-        "default_monday": next_monday().isoformat(),
+        "semaine_du": semaine_du,
+        "message": message,
+        "shares": shares or briefing.default_shares(db),
+        "share_labels": SHARE_LABELS,
+        "outing_count": briefing.default_outing_count(db) if outing_count is None else outing_count,
+        "error": error,
         "recent_inputs": recent_inputs,
-    })
+    }, status_code=503 if error else 200)
+
+
+@router.get("/semaine", response_class=HTMLResponse)
+def semaine_form(request: Request, db: Session = Depends(get_db)):
+    return _semaine_page(request, db, semaine_du=next_monday().isoformat())
 
 
 @router.post("/semaine")
 async def semaine_submit(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
-
     semaine_du = date.fromisoformat(form["semaine_du"])
-    recurring_ids = [int(v) for v in form.getlist("recurring_ids")]
-    jeu_ids = [int(v) for v in form.getlist("loisir_jeu_media_ids")]
-    film_serie_ids = [int(v) for v in form.getlist("loisir_film_serie_media_ids")]
-    projet_dev_ids = [int(v) for v in form.getlist("projet_dev_skill_ids")]
-
-    def _int_field(name: str, default: int) -> int:
-        raw = form.get(name)
-        try:
-            return max(0, int(raw))
-        except (TypeError, ValueError):
-            return default
-
-    weekly_input = models.WeeklyInput(
-        semaine_du=semaine_du,
-        recurring_constraints_actives=json.dumps(recurring_ids),
-        jeu_mode=form.get("jeu_mode") or "priorise",
-        nombre_jeux=_int_field("nombre_jeux", 1),
-        loisir_jeu_media_ids=json.dumps(jeu_ids),
-        film_serie_mode=form.get("film_serie_mode") or "priorise",
-        nombre_films_series=_int_field("nombre_films_series", 1),
-        loisir_film_serie_media_ids=json.dumps(film_serie_ids),
-        dev_mode=form.get("dev_mode") or "aleatoire",
-        projet_dev_skill_ids=json.dumps(projet_dev_ids),
-        notes_jeu=form.get("notes_jeu", ""),
-        notes_film_serie=form.get("notes_film_serie", ""),
-        notes_projet_dev=form.get("notes_projet_dev", ""),
-        inclure_weekend=form.get("inclure_weekend") == "on",
+    message = form.get("message", "")
+    shares = briefing.clean_shares(
+        {key: form.get(f"part_{key}") for key, _ in SHARE_LABELS}, briefing.default_shares(db),
     )
-    db.add(weekly_input)
-    db.flush()
 
-    exc_noms = form.getlist("exc_nom")
-    exc_jours = form.getlist("exc_jour")
-    exc_debuts = form.getlist("exc_heure_debut")
-    exc_fins = form.getlist("exc_heure_fin")
-    for nom, jour, hd, hf in zip(exc_noms, exc_jours, exc_debuts, exc_fins):
-        if not nom or not jour:
-            continue
-        db.add(models.ExceptionalConstraint(
-            weekly_input_id=weekly_input.id,
-            nom=nom,
-            jour=date.fromisoformat(jour),
-            heure_debut=_parse_time_field(hd),
-            heure_fin=_parse_time_field(hf),
-        ))
+    try:
+        outing_count = min(7, max(0, int(form.get("nombre_sorties") or 0)))
+    except ValueError:
+        outing_count = 0
 
-    db.commit()
-    db.refresh(weekly_input)
-
-    # L'appel à Ollama est bloquant et long : hors de la boucle d'événements,
+    # Les appels à Ollama sont bloquants et longs : hors de la boucle d'événements,
     # pour que le reste de l'application continue de répondre.
+    try:
+        weekly_input = await run_in_threadpool(
+            briefing.create_week, db, semaine_du, message, shares, outing_count,
+        )
+    except ai.OllamaError as exc:
+        # Rien n'est enregistré, et le message reste dans le formulaire.
+        return _semaine_page(request, db, semaine_du=semaine_du.isoformat(),
+                             message=message, shares=shares, outing_count=outing_count, error=str(exc))
     planning = await run_in_threadpool(generate_planning_service, db, weekly_input)
 
-    params = {}
-    if getattr(planning, "generation_warning", None):
-        params["generation_warning"] = planning.generation_warning
     url = f"/planning/{planning.id}"
-    if params:
-        url += "?" + urlencode(params)
+    if planning.generation_warning:
+        url += "?" + urlencode({"generation_warning": planning.generation_warning})
     return RedirectResponse(url, status_code=303)
 
 
 # ---------------------------------------------------------------------------
 # Grille de planning éditable
 # ---------------------------------------------------------------------------
+def _hours_by_activity(planning: models.GeneratedPlanning) -> list[tuple[str, float]]:
+    """Heures programmées par type d'activité, hors impératifs."""
+    minutes = {key: 0 for key, _ in [*SHARE_LABELS, ("sortie", "Sorties")]}
+    for b in planning.blocks:
+        if not (b.heure_debut and b.heure_fin):
+            continue
+        if b.categorie == models.ActivityCategory.PROJET_DEV:
+            key = "projet_dev"
+        elif b.categorie == models.ActivityCategory.LOISIR:
+            key = "jeu" if b.titre.startswith("Jouer à ") else "film_serie"
+        elif b.categorie == models.ActivityCategory.SORTIE:
+            key = "sortie"
+        else:
+            continue
+        minutes[key] += (b.heure_fin.hour - b.heure_debut.hour) * 60 + b.heure_fin.minute - b.heure_debut.minute
+    return [(label, round(minutes[key] / 60, 1)) for key, label in [*SHARE_LABELS, ("sortie", "Sorties")]]
+
+
 def _grouped_blocks(planning: models.GeneratedPlanning, days: list[date]) -> dict:
     grouped = {d: [] for d in days}
     for block in sorted(planning.blocks, key=lambda b: (b.heure_debut is None, b.heure_debut or time_cls(0, 0))):
@@ -169,9 +141,11 @@ def planning_view(planning_id: int, request: Request, db: Session = Depends(get_
         "planning": planning,
         "days": [(d, WEEKDAY_NAMES_FR[d.weekday()]) for d in days],
         "grouped": grouped,
+        "hours": _hours_by_activity(planning),
         "categories": [
             ("loisir", "Loisir"),
             ("projet_dev", "Projet dev"),
+            ("sortie", "Sortie"),
             ("imperatif_recurrent", "Impératif récurrent"),
             ("imperatif_exceptionnel", "Impératif exceptionnel"),
         ],
@@ -402,6 +376,72 @@ def media_delete(media_id: int, db: Session = Depends(get_db)):
         db.delete(obj)
         db.commit()
     return RedirectResponse("/media", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Sorties
+# ---------------------------------------------------------------------------
+OUTING_CHOICES = {"types": models.OUTING_TYPES, "departments": models.IDF_DEPARTMENTS}
+
+
+async def _outing_from_form(request: Request) -> schemas.OutingCreate:
+    """Valide le formulaire avec les mêmes règles que l'API (dont l'Île-de-France)."""
+    form = await request.form()
+    try:
+        return schemas.OutingCreate(**{**form, "faite": form.get("faite") == "on"})
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="Sortie invalide") from exc
+
+
+def _outing_row(request: Request, db: Session, outing_id: int, template: str):
+    item = db.get(models.Outing, outing_id)
+    if not item:
+        return HTMLResponse("", status_code=404)
+    return templates.TemplateResponse(request, f"partials/{template}", {"item": item, **OUTING_CHOICES})
+
+
+@router.get("/sorties", response_class=HTMLResponse)
+def outings_page(request: Request, db: Session = Depends(get_db)):
+    items = db.query(models.Outing).order_by(models.Outing.faite, models.Outing.nom).all()
+    return templates.TemplateResponse(request, "sorties.html", {"active": "sorties", "items": items, **OUTING_CHOICES})
+
+
+@router.post("/sorties")
+async def outing_create(request: Request, db: Session = Depends(get_db)):
+    db.add(models.Outing(**(await _outing_from_form(request)).model_dump()))
+    db.commit()
+    return RedirectResponse("/sorties", status_code=303)
+
+
+@router.get("/sorties/{outing_id}/edit", response_class=HTMLResponse)
+def outing_edit_form(outing_id: int, request: Request, db: Session = Depends(get_db)):
+    return _outing_row(request, db, outing_id, "outing_row_edit.html")
+
+
+@router.get("/sorties/{outing_id}/view", response_class=HTMLResponse)
+def outing_view_row(outing_id: int, request: Request, db: Session = Depends(get_db)):
+    return _outing_row(request, db, outing_id, "outing_row_view.html")
+
+
+@router.patch("/sorties/{outing_id}", response_class=HTMLResponse)
+async def outing_update(outing_id: int, request: Request, db: Session = Depends(get_db)):
+    item = db.get(models.Outing, outing_id)
+    if not item:
+        return HTMLResponse("", status_code=404)
+    data = await _outing_from_form(request)
+    for key, value in data.model_dump(exclude={"notes"}).items():
+        setattr(item, key, value)
+    db.commit()
+    return _outing_row(request, db, outing_id, "outing_row_view.html")
+
+
+@router.post("/sorties/{outing_id}/delete")
+def outing_delete(outing_id: int, db: Session = Depends(get_db)):
+    obj = db.get(models.Outing, outing_id)
+    if obj:
+        db.delete(obj)
+        db.commit()
+    return RedirectResponse("/sorties", status_code=303)
 
 
 # ---------------------------------------------------------------------------

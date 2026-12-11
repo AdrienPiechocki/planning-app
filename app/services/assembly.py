@@ -7,6 +7,15 @@ from typing import Optional
 
 from app.config import settings
 
+CATEGORIES = ("jeu", "film_serie", "projet_dev")
+WEEKDAY_NAMES = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+# Moment d'un créneau libre, d'après son heure de début : [début, fin[
+MOMENTS = {
+    "matin": (time_cls(0, 0), time_cls(12, 30)),
+    "apres_midi": (time_cls(12, 30), time_cls(18, 0)),
+    "soir": (time_cls(18, 0), time_cls(23, 59)),
+}
+
 # Durée cible et durée minimale d'un bloc d'activité lors de l'assemblage.
 BLOCK_TARGET_MINUTES = 90
 BLOCK_MIN_MINUTES = 30
@@ -140,99 +149,150 @@ def step_description(description: str, step: int) -> str:
     return f"{description} (Étape {step})" if step > 1 else description
 
 
-def assemble_weekly_blocks(weekdays: list[date], occupied: list[dict], activities: dict) -> list[dict]:
-    """
-    Répartit les (au plus 3) activités de la semaine — jeu, film/série, projet
-    dev — sur tous les créneaux libres de la semaine :
-    - Pour chaque créneau libre, UNE SEULE activité (celle désignée par la
-      rotation) le remplit avec autant de séances consécutives que sa durée le
-      permet ; ces séances contiguës sont FUSIONNÉES en un seul bloc affiché
-      (ex: deux séances de 45 min à la suite -> un unique bloc de 1h30),
-      plutôt que d'apparaître comme plusieurs blocs juxtaposés.
-    - Si cette activité atteint son plafond de séances ("max_sessions", ex:
-      nombre d'épisodes restants) avant la fin du créneau, le reste du créneau
-      est proposé à l'activité suivante de la rotation (toujours groupée).
-    - La rotation avance d'un créneau à l'autre (et d'un jour à l'autre), ce
-      qui alterne naturellement les activités sur la semaine sans les mélanger
-      au sein d'un même créneau.
-    - Chaque fois qu'un même projet dev revient, sa description reçoit une
-      mention d'étape ("Étape N") pour simuler une progression.
-    - S'il n'y a qu'un seul sujet disponible (ou que les autres sont épuisés),
-      il occupe les créneaux libres restants plutôt que de les laisser vides.
+def _minutes(start: time_cls, end: time_cls) -> float:
+    anchor = date.today()
+    return (datetime.combine(anchor, end) - datetime.combine(anchor, start)).total_seconds() / 60
 
-    Ne touche pas à la base de données : retourne une liste de dicts prêts à
-    être transformés en PlanningBlock par l'appelant.
-    """
-    activity_list = [
-        a for a in (
-            activities.get("jeu", []) + activities.get("film_serie", []) + activities.get("projet_dev", [])
-        ) if a
-    ]
-    if not activity_list:
-        return []
 
+def _free_slots(weekdays: list[date], occupied: list[dict]) -> list[tuple[date, time_cls, time_cls]]:
+    """Tous les créneaux libres exploitables de la semaine, dans l'ordre chronologique."""
     occupied_by_day: dict[str, list[tuple[time_cls, time_cls]]] = {}
     for o in occupied:
         start, end = parse_time(o.get("heure_debut")), parse_time(o.get("heure_fin"))
         if start is not None and end is not None:
             occupied_by_day.setdefault(o["jour"], []).append((start, end))
+    return [
+        (jour, start, end)
+        for jour in weekdays
+        for start, end in _compute_free_intervals(jour, occupied_by_day)
+        if _minutes(start, end) >= BLOCK_MIN_MINUTES
+    ]
+
+
+def _preferred_category(jour: date, start: time_cls, preferences: list[dict]) -> Optional[str]:
+    """La catégorie demandée pour ce créneau. Une demande précise l'emporte sur une vague."""
+    best, best_score = None, -1
+    for pref in preferences:
+        day, moment = pref.get("jour"), pref.get("moment")
+        if day in WEEKDAY_NAMES and WEEKDAY_NAMES[jour.weekday()] != day:
+            continue
+        if moment in MOMENTS and not MOMENTS[moment][0] <= start < MOMENTS[moment][1]:
+            continue
+        score = (day in WEEKDAY_NAMES) + (moment in MOMENTS)
+        if score > best_score:
+            best, best_score = pref.get("activite"), score
+    return best
+
+
+def _has_sessions_left(activities: list[dict], session_counts: dict[str, int]) -> bool:
+    return any(
+        a.get("max_sessions") is None or session_counts.get(a["titre"], 0) < a["max_sessions"]
+        for a in activities
+    )
+
+
+def assemble_weekly_blocks(
+    weekdays: list[date],
+    occupied: list[dict],
+    activities: dict,
+    shares: Optional[dict] = None,
+    preferences: Optional[list[dict]] = None,
+) -> list[dict]:
+    """
+    Répartit les activités de la semaine sur les créneaux libres.
+
+    - Chaque créneau est rempli par une seule activité, dont les séances
+      consécutives sont fusionnées en un bloc. Si elle atteint son plafond
+      ("max_sessions"), une autre prend le reste du créneau.
+    - Sans `shares` ni `preferences`, les activités alternent d'un créneau à l'autre.
+    - `shares` ({"jeu": 50, "film_serie": 20, "projet_dev": 30}) fixe la part de
+      temps visée par catégorie : chaque créneau va à la catégorie la plus en
+      retard sur sa part. Une catégorie à 0 n'est pas programmée.
+    - `preferences` ([{"activite", "jour", "moment"}]) réserve des créneaux à une
+      catégorie ; ils sont servis en premier et comptent dans sa part.
+    - Un projet dev qui revient est numéroté ("Étape N").
+
+    Ne touche pas à la base : retourne des dicts prêts à devenir des PlanningBlock.
+    """
+    preferences = preferences or []
+    weighted = bool(shares or preferences)
+    weights = {c: (shares or {}).get(c, 0) if shares else 1 for c in CATEGORIES}
+    groups = {c: [a for a in activities.get(c, []) if a] for c in CATEGORIES}
+    groups = {c: group for c, group in groups.items() if group and weights[c] > 0}
+    if not groups:
+        return []
+    everything = [a for group in groups.values() for a in group]
+
+    slots = _free_slots(weekdays, occupied)
+    preferred = {}
+    for jour, start, _end in slots:
+        category = _preferred_category(jour, start, preferences)
+        if category in groups:
+            preferred[(jour, start)] = category
+    slots.sort(key=lambda slot: (slot[0], slot[1]) not in preferred)  # tri stable
 
     result: list[dict] = []
-    rotation = 0
     session_counts: dict[str, int] = {}
-    dev_step_counts: dict[str, int] = {}
+    rotations = {c: 0 for c in groups}
+    assigned = {c: 0.0 for c in groups}
+    rotation = 0
+    anchor = date.today()
 
-    for jour in weekdays:
-        free_intervals = _compute_free_intervals(jour, occupied_by_day)
+    for jour, interval_start, interval_end in slots:
+        cursor = datetime.combine(anchor, interval_start)
+        end_dt = datetime.combine(anchor, interval_end)
 
-        for interval_start, interval_end in free_intervals:
-            anchor = date.today()
-            cursor = datetime.combine(anchor, interval_start)
-            end_dt = datetime.combine(anchor, interval_end)
+        while (end_dt - cursor).total_seconds() / 60 >= BLOCK_MIN_MINUTES:
+            remaining = (end_dt - cursor).total_seconds() / 60
+            if weighted:
+                available = [c for c in groups if _has_sessions_left(groups[c], session_counts)]
+                if not available:
+                    break
+                category = preferred.get((jour, interval_start))
+                if category not in available:
+                    total_weight = sum(weights[c] for c in available)
+                    total_time = sum(assigned[c] for c in available) + remaining
+                    category = max(available, key=lambda c: weights[c] / total_weight * total_time - assigned[c])
+                activity, rotations[category] = _pick_next_available(
+                    groups[category], rotations[category], session_counts, remaining,
+                )
+            else:
+                category = None
+                activity, rotation = _pick_next_available(everything, rotation, session_counts, remaining)
+            if activity is None:
+                break  # toutes les activités ont atteint leur plafond
 
-            # Remplit ce créneau par groupes d'activité successifs (au moins un,
-            # potentiellement plusieurs si la première activité du groupe
-            # atteint son plafond avant la fin du créneau).
-            while (end_dt - cursor).total_seconds() / 60 >= BLOCK_MIN_MINUTES:
-                remaining_in_interval = (end_dt - cursor).total_seconds() / 60
-                activity, rotation = _pick_next_available(activity_list, rotation, session_counts, remaining_in_interval)
-                if activity is None:
-                    break  # toutes les activités ont atteint leur plafond
+            target = activity.get("duree_minutes") or BLOCK_TARGET_MINUTES
+            titre = activity["titre"]
+            cap = activity.get("max_sessions")
 
-                target = activity.get("duree_minutes") or BLOCK_TARGET_MINUTES
-                titre = activity["titre"]
-                cap = activity.get("max_sessions")
+            # Enchaîne les séances consécutives de cette activité en un seul bloc.
+            run_start = cursor
+            while (end_dt - cursor).total_seconds() / 60 >= BLOCK_MIN_MINUTES and (
+                cap is None or session_counts.get(titre, 0) < cap
+            ):
+                left = (end_dt - cursor).total_seconds() / 60
+                cursor += timedelta(minutes=_next_block_length(left, target, allow_absorb=(cap != 1)))
+                session_counts[titre] = session_counts.get(titre, 0) + 1
 
-                # Enchaîne les séances consécutives de CETTE activité (sans
-                # créer un bloc par séance) : on avance juste le curseur et on
-                # compte les séances consommées, pour ne créer QU'UN SEUL bloc
-                # fusionné à la fin de tout le groupe contigu.
-                run_start = cursor
-                sessions_in_run = 0
-                while (end_dt - cursor).total_seconds() / 60 >= BLOCK_MIN_MINUTES and (
-                    cap is None or session_counts.get(titre, 0) < cap
-                ):
-                    remaining_minutes = (end_dt - cursor).total_seconds() / 60
-                    length = _next_block_length(remaining_minutes, target, allow_absorb=(cap != 1))
-                    cursor = cursor + timedelta(minutes=length)
-                    session_counts[titre] = session_counts.get(titre, 0) + 1
-                    sessions_in_run += 1
+            if cursor == run_start:
+                break  # sécurité
+            if category:
+                assigned[category] += (cursor - run_start).total_seconds() / 60
 
-                if sessions_in_run == 0:
-                    break  # sécurité : ne devrait pas arriver (cap déjà à 0 dès le départ)
+            result.append({
+                "jour": jour.isoformat(),
+                "heure_debut": run_start.time().strftime("%H:%M"),
+                "heure_fin": cursor.time().strftime("%H:%M"),
+                "titre": titre,
+                "description": activity["description"],
+                "categorie": activity["categorie"],
+            })
 
-                description = activity["description"]
-                if activity["categorie"] == "projet_dev":
-                    dev_step_counts[titre] = dev_step_counts.get(titre, 0) + 1
-                    description = step_description(description, dev_step_counts[titre])
-
-                result.append({
-                    "jour": jour.isoformat(),
-                    "heure_debut": run_start.time().strftime("%H:%M"),
-                    "heure_fin": cursor.time().strftime("%H:%M"),
-                    "titre": titre,
-                    "description": description,
-                    "categorie": activity["categorie"],
-                })
-
+    result.sort(key=lambda b: (b["jour"], b["heure_debut"]))
+    steps: dict[str, int] = {}
+    for block in result:
+        if block["categorie"] == "projet_dev":
+            steps[block["titre"]] = steps.get(block["titre"], 0) + 1
+            block["description"] = step_description(block["description"], steps[block["titre"]])
     return result

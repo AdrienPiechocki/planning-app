@@ -5,7 +5,8 @@ Principe de conception :
 - Les impératifs sont insérés de façon DÉTERMINISTE : ce sont des faits exacts
   (dates/heures) qu'on ne laisse pas une IA déplacer ou halluciner.
 - Le choix des sujets de la semaine est un algorithme (`selection.py`).
-- L'IA ne rédige que l'idée de projet dev (`ai.py`).
+- L'IA comprend le message de l'utilisateur (`briefing.py`) et rédige l'idée de
+  projet dev (`ai.py`).
 - La répartition sur les créneaux libres est un algorithme (`assembly.py`).
 """
 import json
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app.services import ai
+from app.services.outings import place_outings, select_outings
 from app.services.assembly import (
     BLOCK_TARGET_MINUTES, assemble_weekly_blocks, compute_pause_slots, parse_time, step_description,
 )
@@ -26,7 +28,10 @@ logger = logging.getLogger(__name__)
 
 WEEKDAY_NAMES = [name.lower() for name in WEEKDAY_NAMES_FR]
 HISTORY_SIZE = 20  # nombre de projets passés signalés à l'IA pour éviter les répétitions
-LLM_CATEGORIES = (models.ActivityCategory.LOISIR, models.ActivityCategory.PROJET_DEV)
+# Ce que "Tout régénérer" remplace : tout sauf les impératifs.
+GENERATED_CATEGORIES = (
+    models.ActivityCategory.LOISIR, models.ActivityCategory.PROJET_DEV, models.ActivityCategory.SORTIE,
+)
 
 
 def _days(weekly_input: models.WeeklyInput) -> list[date]:
@@ -163,14 +168,24 @@ def _add_blocks(db: Session, planning: models.GeneratedPlanning, blocks: list[di
         ))
 
 
-def _run_generation(db: Session, planning: models.GeneratedPlanning, occupied: list[dict]) -> None:
+def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives: list[dict]) -> None:
     """
     Choisit les sujets, rédige le projet dev, assemble et enregistre les blocs.
     Les soucis partiels sont signalés dans `planning.generation_warning`.
     """
     weekly_input = planning.weekly_input
+    days = _days(weekly_input)
+    preferences = json.loads(weekly_input.preferences or "[]")
+
+    # Les sorties d'abord : le reste s'organise autour.
+    outings = select_outings(db, json.loads(weekly_input.sortie_ids or "[]"), weekly_input.nombre_sorties)
+    outing_blocks, unplaced = place_outings(days, imperatives, outings, preferences)
+    occupied = imperatives + outing_blocks + compute_pause_slots(days)
+
     subjects = select_weekly_subjects(db, weekly_input)
-    skills = subjects["projet_dev_skills"]
+    shares = json.loads(weekly_input.repartition) if weekly_input.repartition else None
+    wants_project = not shares or shares["projet_dev"] > 0
+    skills = subjects["projet_dev_skills"] if wants_project else []
     project = _propose_project(db, weekly_input, skills) if skills else None
 
     activities = {
@@ -178,7 +193,9 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, occupied: l
         "film_serie": [build_loisir_activity(m, weekly_input.notes_film_serie or "") for m in subjects["films_series"]],
         "projet_dev": [_project_activity(project)] if project else [],
     }
-    blocks = assemble_weekly_blocks(_days(weekly_input), occupied, activities)
+    blocks = outing_blocks + assemble_weekly_blocks(
+        days, occupied, activities, shares=shares, preferences=preferences,
+    )
     _add_blocks(db, planning, blocks)
     if project:
         _record_project(planning, skills, project)
@@ -193,10 +210,14 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, occupied: l
         warnings.append("Aucun jeu disponible en base pour cette semaine.")
     if weekly_input.nombre_films_series != 0 and not subjects["films_series"]:
         warnings.append("Aucun film/série disponible en base pour cette semaine.")
-    if not skills:
+    if wants_project and not skills:
         warnings.append("Aucun projet dev disponible en base pour cette semaine.")
-    elif not project:
+    elif skills and not project:
         warnings.append("Génération IA du projet dev échouée (Ollama indisponible ou réponse invalide).")
+    if weekly_input.nombre_sorties > len(outings):
+        warnings.append("Pas assez de sorties à faire dans ta liste.")
+    for outing in unplaced:
+        warnings.append(f"Pas de créneau assez long pour la sortie « {outing.nom} ».")
     planning.generation_warning = " ".join(warnings) or None
 
 
@@ -213,22 +234,20 @@ def generate_planning(db: Session, weekly_input: models.WeeklyInput) -> models.G
     db.commit()
     db.refresh(planning)
 
-    occupied = insert_deterministic_blocks(db, planning, weekly_input)
-    occupied += compute_pause_slots(_days(weekly_input))
-    _run_generation(db, planning, occupied)
+    imperatives = insert_deterministic_blocks(db, planning, weekly_input)
+    _run_generation(db, planning, imperatives)
     return planning
 
 
 def regenerate_llm_blocks(db: Session, planning: models.GeneratedPlanning) -> models.GeneratedPlanning:
-    """Garde les impératifs, retire au sort les sujets et refait loisirs et projet dev."""
+    """Garde les impératifs, retire au sort les sujets et refait sorties, loisirs et projet dev."""
     for block in list(planning.blocks):
-        if block.categorie in LLM_CATEGORIES:
+        if block.categorie in GENERATED_CATEGORIES:
             db.delete(block)
     db.commit()
     db.refresh(planning)
 
-    occupied = _occupied_by_blocks(planning.blocks) + compute_pause_slots(_days(planning.weekly_input))
-    _run_generation(db, planning, occupied)
+    _run_generation(db, planning, _occupied_by_blocks(planning.blocks))
     return planning
 
 

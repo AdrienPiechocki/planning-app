@@ -1,0 +1,236 @@
+"""
+Traduit le message libre de l'utilisateur en réglages pour la semaine.
+
+L'IA reçoit le contenu utile de la base (bibliothèque, compétences, impératifs)
+et répond selon un schéma JSON. Elle ne modifie rien elle-même : sa réponse est
+vérifiée ici (identifiants existants, jours et heures valides), puis devient une
+`WeeklyInput` que les algorithmes de planification exécutent.
+"""
+import json
+from datetime import date
+
+from sqlalchemy.orm import Session
+
+from app import models
+from app.services import ai
+from app.services.assembly import CATEGORIES, MOMENTS, WEEKDAY_NAMES, parse_time
+from app.utils import week_dates
+
+DEFAULT_SHARES = {"jeu": 35, "film_serie": 25, "projet_dev": 40}
+
+
+def _object(properties: dict) -> dict:
+    return {"type": "object", "properties": properties, "required": list(properties)}
+
+
+def _array(items: dict) -> dict:
+    return {"type": "array", "items": items}
+
+
+_STRING = {"type": "string"}
+_IDS = _array({"type": "integer"})
+_DAY = {"type": "string", "enum": [*WEEKDAY_NAMES, "tous"]}
+
+SCHEMA = _object({
+    "sorties": _IDS,
+    "nombre_sorties": {"type": "integer"},
+    "jeux": _IDS,
+    "films_series": _IDS,
+    "competences": _IDS,
+    "idee_projet": _STRING,
+    "repartition": _object({c: {"type": "integer"} for c in CATEGORIES}),
+    "preferences": _array(_object({
+        "activite": {"type": "string", "enum": [*CATEGORIES, "sortie"]},
+        "jour": _DAY,
+        "moment": {"type": "string", "enum": [*MOMENTS, "tous"]},
+    })),
+    "imperatifs_exceptionnels": _array(_object({
+        "nom": _STRING, "jour": {"type": "string", "enum": list(WEEKDAY_NAMES)},
+        "heure_debut": _STRING, "heure_fin": _STRING,
+    })),
+    "imperatifs_recurrents_annules": _IDS,
+    "inclure_weekend": {"type": "boolean"},
+    "resume": _STRING,
+})
+
+SYSTEM_PROMPT = """Tu prépares le planning hebdomadaire de l'utilisateur à partir de son message.
+Tu reçois sa bibliothèque, ses compétences et ses impératifs, avec leurs identifiants.
+Réponds avec un objet JSON :
+- "jeux", "films_series", "competences" : identifiants de ce que l'utilisateur demande pour cette semaine. \
+Liste vide s'il n'a rien demandé de précis (le choix sera alors automatique). N'invente jamais d'identifiant.
+- "sorties" : identifiants des sorties de sa liste que l'utilisateur demande. Liste vide s'il n'en nomme aucune.
+- "nombre_sorties" : nombre de sorties cette semaine. Reprends le nombre actuel, sauf si le message demande autre chose.
+- "idee_projet" : l'idée de projet de développement formulée par l'utilisateur, sinon "".
+- "repartition" : part du temps libre, en pourcentage, pour "jeu", "film_serie" et "projet_dev". \
+Reprends la répartition actuelle, sauf si le message demande de la changer. 0 = rien de cette catégorie cette semaine.
+- "preferences" : seulement les moments explicitement demandés (ex: "un film vendredi soir" donne \
+{"activite": "film_serie", "jour": "vendredi", "moment": "soir"}). "tous" si le jour ou le moment n'est pas précisé.
+- "imperatifs_exceptionnels" : rendez-vous et obligations ponctuels mentionnés, avec les heures au format "HH:MM" \
+("" si inconnues). Si la fin n'est pas précisée, compte une heure.
+- "imperatifs_recurrents_annules" : identifiants des impératifs récurrents que l'utilisateur annule cette semaine.
+- "inclure_weekend" : true seulement si l'utilisateur parle de planifier le samedi ou le dimanche.
+- "resume" : une à trois phrases, adressées à l'utilisateur en le tutoyant, disant ce que tu as retenu \
+et ce que tu n'as pas pu prendre en compte (ex: un titre absent de sa bibliothèque)."""
+
+
+def default_shares(db: Session) -> dict:
+    """La répartition utilisée la dernière fois, sinon la répartition par défaut."""
+    last = (
+        db.query(models.WeeklyInput)
+        .filter(models.WeeklyInput.repartition.isnot(None))
+        .order_by(models.WeeklyInput.id.desc())
+        .first()
+    )
+    return json.loads(last.repartition) if last else dict(DEFAULT_SHARES)
+
+
+def clean_shares(raw, fallback: dict) -> dict:
+    """Des entiers entre 0 et 100 ; `fallback` si c'est inexploitable ou tout à zéro."""
+    try:
+        shares = {c: min(100, max(0, int(raw[c]))) for c in CATEGORIES}
+    except (KeyError, TypeError, ValueError):
+        return dict(fallback)
+    return shares if any(shares.values()) else dict(fallback)
+
+
+def default_outing_count(db: Session) -> int:
+    """Le nombre choisi la dernière fois ; sinon une sortie s'il y en a à faire."""
+    last = (
+        db.query(models.WeeklyInput)
+        .filter(models.WeeklyInput.repartition.isnot(None))
+        .order_by(models.WeeklyInput.id.desc())
+        .first()
+    )
+    if last:
+        return last.nombre_sorties
+    return 1 if db.query(models.Outing).filter(models.Outing.faite.is_(False)).count() else 0
+
+
+def build_context(db: Session) -> str:
+    """Le contenu de la base utile pour comprendre le message."""
+    media = db.query(models.MediaItem).filter(models.MediaItem.statut != models.MediaStatus.TERMINE).all()
+    data = {
+        "jeux": [{"id": m.id, "titre": m.titre, "statut": m.statut.value}
+                 for m in media if m.type == models.MediaType.JEU_VIDEO],
+        "films_series": [{"id": m.id, "titre": m.titre, "type": m.type.value, "statut": m.statut.value}
+                         for m in media if m.type != models.MediaType.JEU_VIDEO],
+        "sorties": [{"id": o.id, "nom": o.nom, "type": o.type, "lieu": o.lieu,
+                     "departement": models.IDF_DEPARTMENTS.get(o.departement), "deja_faite": o.faite}
+                    for o in db.query(models.Outing)],
+        "competences": [{"id": s.id, "nom": s.nom, "niveau": s.niveau_actuel,
+                         "envie_apprentissage": s.est_envie_apprentissage}
+                        for s in db.query(models.SkillGoal)],
+        "imperatifs_recurrents": [
+            {"id": r.id, "nom": r.nom, "jour": r.jour_prefere or "lundi au vendredi",
+             "debut": r.heure_debut.strftime("%H:%M") if r.heure_debut else None,
+             "fin": r.heure_fin.strftime("%H:%M") if r.heure_fin else None}
+            for r in db.query(models.RecurringConstraint).filter_by(actif=True)
+        ],
+    }
+    return json.dumps(data, ensure_ascii=False)
+
+
+def interpret(db: Session, message: str, shares: dict, outing_count: int) -> dict:
+    """Demande à l'IA de lire le message. Lève `ai.OllamaError` en cas d'échec."""
+    user_prompt = (
+        f"Base de données :\n{build_context(db)}\n\n"
+        f"Répartition actuelle : {json.dumps(shares)}\n"
+        f"Nombre de sorties actuel : {outing_count}\n\n"
+        f"Message de l'utilisateur :\n{message}"
+    )
+    raw = ai.call_ollama(SYSTEM_PROMPT, user_prompt, SCHEMA)
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ai.OllamaError(f"Réponse d'Ollama non-JSON ou tronquée: {raw[:500]}") from exc
+    if not isinstance(parsed, dict):
+        raise ai.OllamaError("Réponse d'Ollama inattendue (objet attendu).")
+    return parsed
+
+
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def create_week(
+    db: Session, semaine_du: date, message: str, shares: dict, outing_count: int = 0,
+) -> models.WeeklyInput:
+    """
+    Enregistre la semaine à planifier. Sans message, aucun appel à l'IA : tous les
+    impératifs récurrents s'appliquent et les sujets sont choisis automatiquement.
+    """
+    message = message.strip()
+    understood = interpret(db, message, shares, outing_count) if message else {}
+    shares = clean_shares(understood.get("repartition"), shares)
+
+    def known(key: str, query) -> list[int]:
+        """Les identifiants proposés par l'IA qui existent vraiment."""
+        valid = {row.id for row in query}
+        return list(dict.fromkeys(i for i in _list(understood.get(key)) if isinstance(i, int) and i in valid))
+
+    media = db.query(models.MediaItem)
+    games = known("jeux", media.filter(models.MediaItem.type == models.MediaType.JEU_VIDEO))
+    films = known("films_series", media.filter(models.MediaItem.type != models.MediaType.JEU_VIDEO))
+    skills = known("competences", db.query(models.SkillGoal))
+    outings = known("sorties", db.query(models.Outing))
+    asked_count = understood.get("nombre_sorties")
+    if isinstance(asked_count, int):
+        outing_count = min(7, max(0, asked_count))
+    outing_count = max(outing_count, len(outings))
+
+    recurring = db.query(models.RecurringConstraint).filter_by(actif=True).all()
+    cancelled = set(known("imperatifs_recurrents_annules", recurring))
+
+    preferences = [
+        p for p in _list(understood.get("preferences"))
+        if isinstance(p, dict) and p.get("activite") in (*CATEGORIES, "sortie")
+    ]
+    # Demander un moment pour une activité implique de la programmer.
+    for p in preferences:
+        if p["activite"] == "sortie":
+            outing_count = outing_count or 1
+        else:
+            shares[p["activite"]] = shares[p["activite"]] or 10
+
+    exceptions = [
+        e for e in _list(understood.get("imperatifs_exceptionnels"))
+        if isinstance(e, dict) and e.get("nom") and e.get("jour") in WEEKDAY_NAMES
+    ]
+    weekend_days = WEEKDAY_NAMES[5:]
+    include_weekend = understood.get("inclure_weekend") is True or any(
+        item.get("jour") in weekend_days for item in preferences + exceptions
+    )
+    days = week_dates(semaine_du, include_weekend=True)
+
+    weekly_input = models.WeeklyInput(
+        semaine_du=days[0],
+        message=message,
+        resume=str(understood.get("resume") or "").strip(),
+        repartition=json.dumps(shares),
+        preferences=json.dumps(preferences),
+        inclure_weekend=include_weekend,
+        nombre_sorties=outing_count,
+        sortie_ids=json.dumps(outings),
+        recurring_constraints_actives=json.dumps([r.id for r in recurring if r.id not in cancelled]),
+        # Des titres demandés sont pris tels quels ; sinon un choix automatique.
+        jeu_mode="aleatoire" if games else "priorise",
+        nombre_jeux=(len(games) or 1) if shares["jeu"] else 0,
+        loisir_jeu_media_ids=json.dumps(games),
+        film_serie_mode="aleatoire" if films else "priorise",
+        nombre_films_series=(len(films) or 1) if shares["film_serie"] else 0,
+        loisir_film_serie_media_ids=json.dumps(films),
+        dev_mode="manuel" if skills else "aleatoire",
+        projet_dev_skill_ids=json.dumps(skills),
+        notes_projet_dev=str(understood.get("idee_projet") or "").strip(),
+    )
+    for e in exceptions:
+        weekly_input.exceptional_constraints.append(models.ExceptionalConstraint(
+            nom=str(e["nom"])[:200],
+            jour=days[WEEKDAY_NAMES.index(e["jour"])],
+            heure_debut=parse_time(e.get("heure_debut")),
+            heure_fin=parse_time(e.get("heure_fin")),
+        ))
+    db.add(weekly_input)
+    db.commit()
+    db.refresh(weekly_input)
+    return weekly_input

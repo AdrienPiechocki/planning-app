@@ -10,6 +10,7 @@ Vue d'ensemble :
 - GeneratedPlanning     : le planning généré par l'IA (brouillon -> validé)
 - PlanningBlock         : chaque créneau/activité individuel du planning
 - SyncLog               : historique des synchronisations vers Nextcloud
+- Outing                : sorties en Île-de-France (musée, balade...)
 - ProjectIdea           : historique des projets dev proposés par l'IA et leur avancement
 """
 import enum
@@ -46,6 +47,27 @@ class ActivityCategory(str, enum.Enum):
     IMPERATIF_EXCEPTIONNEL = "imperatif_exceptionnel"
     LOISIR = "loisir"
     PROJET_DEV = "projet_dev"
+    SORTIE = "sortie"
+
+
+# Les sorties sont limitées à la région parisienne.
+IDF_DEPARTMENTS = {
+    "75": "Paris",
+    "77": "Seine-et-Marne",
+    "78": "Yvelines",
+    "91": "Essonne",
+    "92": "Hauts-de-Seine",
+    "93": "Seine-Saint-Denis",
+    "94": "Val-de-Marne",
+    "95": "Val-d'Oise",
+}
+OUTING_TYPES = {
+    "musee": "Musée",
+    "exposition": "Exposition",
+    "balade": "Balade",
+    "spectacle": "Spectacle / concert",
+    "autre": "Autre",
+}
 
 
 class ProjectStatus(str, enum.Enum):
@@ -134,6 +156,13 @@ class WeeklyInput(Base):
     notes_film_serie = Column(Text, default="")
     notes_projet_dev = Column(Text, default="")
     inclure_weekend = Column(Boolean, nullable=False, default=False, server_default=false())
+    # Saisie en langage naturel (vides pour les semaines créées via l'API)
+    message = Column(Text, nullable=True)  # le message de l'utilisateur
+    resume = Column(Text, nullable=True)  # ce que l'IA en a compris
+    repartition = Column(Text, nullable=True)  # JSON {"jeu": %, "film_serie": %, "projet_dev": %}
+    preferences = Column(Text, nullable=True)  # JSON [{"activite", "jour", "moment"}]
+    nombre_sorties = Column(Integer, nullable=False, default=0, server_default="0")
+    sortie_ids = Column(Text, nullable=True)  # JSON : sorties demandées explicitement
     created_at = Column(DateTime, default=datetime.utcnow)
 
     exceptional_constraints = relationship(
@@ -201,4 +230,18 @@ class ProjectIdea(Base):
     sujets = Column(Text, default="")  # noms des compétences, pour l'affichage
     skill_ids = Column(Text, default="[]")  # IDs des compétences, pour regénérer sur les mêmes sujets
     statut = Column(String(20), nullable=False, default=ProjectStatus.PROPOSE.value)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Outing(Base):
+    __tablename__ = "outings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    nom = Column(String(200), nullable=False)
+    type = Column(String(20), nullable=False, default="autre")  # clé de OUTING_TYPES
+    departement = Column(String(2), nullable=False)  # clé de IDF_DEPARTMENTS
+    lieu = Column(String(200), default="")  # ville, arrondissement ou adresse
+    duree_minutes = Column(Integer, nullable=False, default=180)  # trajet compris
+    faite = Column(Boolean, nullable=False, default=False)
+    notes = Column(Text, default="")
     created_at = Column(DateTime, default=datetime.utcnow)

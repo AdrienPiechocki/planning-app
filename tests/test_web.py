@@ -2,7 +2,7 @@
 import pytest
 
 
-@pytest.mark.parametrize("path", ["/semaine", "/media", "/skills", "/constraints", "/projets"])
+@pytest.mark.parametrize("path", ["/semaine", "/media", "/skills", "/constraints", "/projets", "/sorties"])
 def test_page_renders(client, path):
     response = client.get(path)
     assert response.status_code == 200

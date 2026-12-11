@@ -21,6 +21,7 @@
     <div class="topnav__links" :class="{ 'topnav__links--open': open }" @click="open = false">
       <a href="/semaine" class="{{ 'active' if active == 'semaine' else '' }}">Cette semaine</a>
       <a href="/media" class="{{ 'active' if active == 'media' else '' }}">Bibliothèque</a>
+      <a href="/sorties" class="{{ 'active' if active == 'sorties' else '' }}">Sorties</a>
       <a href="/skills" class="{{ 'active' if active == 'skills' else '' }}">Compétences</a>
       <a href="/projets" class="{{ 'active' if active == 'projets' else '' }}">Projets</a>
       <a href="/constraints" class="{{ 'active' if active == 'constraints' else '' }}">Impératifs récurrents</a>

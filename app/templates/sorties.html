@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Sorties{% endblock %}
+{% block content %}
+
+<div class="eyebrow">En Île-de-France</div>
+<h1>Sorties</h1>
+<p class="muted small">Musées, balades, expos... Le planning pioche parmi celles que tu n'as pas encore faites, ou prend celles que tu demandes dans ton message. La durée comprend le trajet.</p>
+
+<form method="post" action="/sorties" class="list-add-form card" style="margin-top: 1.5rem;">
+  <div class="field">
+    <label>Nom</label>
+    <input type="text" name="nom" required maxlength="200" placeholder="Musée d'Orsay">
+  </div>
+  <div class="field">
+    <label>Type</label>
+    <select name="type">
+      {% for value, label in types.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label>Département</label>
+    <select name="departement" required>
+      {% for code, label in departments.items() %}<option value="{{ code }}">{{ code }} · {{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label>Lieu <span class="muted">(optionnel)</span></label>
+    <input type="text" name="lieu" maxlength="200" placeholder="Paris 7e">
+  </div>
+  <div class="field">
+    <label>Durée (minutes)</label>
+    <input type="number" name="duree_minutes" value="180" min="30" max="600" required>
+  </div>
+  <button type="submit" class="btn-primary">Ajouter</button>
+</form>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Nom</th><th>Type</th><th>Lieu</th><th>Durée</th><th>Statut</th><th></th></tr></thead>
+  <tbody>
+    {% for item in items %}
+    <tr id="sortie-{{ item.id }}">
+      {% include "partials/outing_row_view.html" %}
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">Aucune sortie pour l'instant.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% endblock %}
