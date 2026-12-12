@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app.config import settings
-from app.services import ai, genre_match, skill_match, task_match, title_match
+from app.services import ai, genre_match, limit_match, skill_match, task_match, title_match
 from app.services.assembly import (
     CATEGORIES, MOMENTS, WEEKDAY_NAMES, default_pauses, parse_time,
 )
@@ -268,10 +268,11 @@ def create_week(
 
     # Ce que le message demande explicitement, repéré par le code, remplace les
     # choix du modèle : un petit modèle en oublie, et en ajoute de son cru.
-    cited = title_match.mentioned(message, media.all())
+    said = limit_match.without_limits(message)
+    cited = title_match.mentioned(said, media.all())
     # Une saga sans titre précis : l'épisode en cours, s'il n'y en a qu'un.
     series_notes = []
-    for label, members in title_match.series_mentioned(message, media.all()):
+    for label, members in title_match.series_mentioned(said, media.all()):
         if any(m in cited for m in members):
             continue
         started = [m for m in members if m.statut == models.MediaStatus.EN_COURS]
@@ -359,6 +360,15 @@ def create_week(
     exceptions = [e for e in exceptions if not any(long_words(e["nom"]) & long_words(t["nom"]) for t in tasks)]
     if tasks:
         resume = f"{resume} À faire : {', '.join(t['nom'] for t in tasks)}.".strip()
+    limits = limit_match.requested_limits(message, library)
+    names = {m.id: m.titre for m in library}
+    labels = {"jeu": "les jeux", "film_serie": "les films et séries", "projet_dev": "le projet"}
+    for limit in limits:
+        what = names.get(limit.get("media_id")) or labels[limit["activite"]]
+        amount = (f"{limit['episodes']} épisode(s)" if "episodes" in limit
+                  else "%d h %02d" % divmod(limit["minutes"], 60) if limit["minutes"] >= 60
+                  else f"{limit['minutes']} min")
+        resume = f"{resume} Pas plus de {amount} par jour pour {what}.".strip()
     weekend_days = WEEKDAY_NAMES[5:]
     include_weekend = understood.get("inclure_weekend") is True or any(
         item.get("jour") in weekend_days for item in preferences + exceptions + tasks
@@ -370,6 +380,7 @@ def create_week(
         message=message,
         resume=resume,
         taches=json.dumps(tasks, ensure_ascii=False),
+        limites=json.dumps(limits),
         heure_lever=lever,
         heure_coucher=coucher,
         pauses=json.dumps(pauses),

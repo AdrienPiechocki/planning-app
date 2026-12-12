@@ -149,6 +149,21 @@ def build_loisir_activity(media_item: models.MediaItem, notes_libres: str = "") 
     }
 
 
+def _limited(weekly_input: models.WeeklyInput, activity: dict, category: str, media=None) -> dict:
+    """L'activité avec les durées maximales par jour qui la concernent."""
+    limits = []
+    for limit in json.loads(weekly_input.limites or "[]"):
+        if media is not None and limit.get("media_id") == media.id:
+            key = f"media:{media.id}"
+        elif limit.get("activite") == category:
+            key = category
+        else:
+            continue
+        minutes = limit.get("minutes") or limit["episodes"] * activity["duree_minutes"]
+        limits.append((key, minutes))
+    return {**activity, "limites": limits} if limits else activity
+
+
 def _project_activity(project: dict) -> dict:
     return {**project, "description": _described(project["description"], project.get("url")),
             "categorie": "projet_dev", "duree_minutes": BLOCK_TARGET_MINUTES, "max_sessions": None}
@@ -359,8 +374,13 @@ def _make_room(planning: models.GeneratedPlanning, taken: dict) -> None:
         _days(weekly_input), occupied + [taken] + _pause_slots(weekly_input), tasks,
         day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher),
     )
+    limited = json.loads(weekly_input.limites or "[]")
     for task, jour, new_start, new_end in placed:
-        if new_start is None:
+        doubled = limited and jour != task["block"].jour and any(
+            b is not task["block"] and b.jour == jour and b.categorie == task["block"].categorie
+            for b in planning.blocks
+        )
+        if new_start is None or doubled:
             planning.blocks.remove(task["block"])  # delete-orphan : supprimé de la base
         else:
             task["block"].jour, task["block"].heure_debut, task["block"].heure_fin = jour, new_start, new_end
@@ -483,9 +503,15 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
     project = ideas[0] if ideas else None
 
     activities = {
-        "jeu": [build_loisir_activity(m, weekly_input.notes_jeu or "") for m in subjects["jeux"]],
-        "film_serie": [build_loisir_activity(m, weekly_input.notes_film_serie or "") for m in subjects["films_series"]],
-        "projet_dev": [_project_activity(project)] if project else [],
+        "jeu": [
+            _limited(weekly_input, build_loisir_activity(m, weekly_input.notes_jeu or ""), "jeu", m)
+            for m in subjects["jeux"]
+        ],
+        "film_serie": [
+            _limited(weekly_input, build_loisir_activity(m, weekly_input.notes_film_serie or ""), "film_serie", m)
+            for m in subjects["films_series"]
+        ],
+        "projet_dev": [_limited(weekly_input, _project_activity(project), "projet_dev")] if project else [],
     }
     blocks = outing_blocks + assemble_weekly_blocks(
         days, occupied, activities, shares=shares, preferences=preferences, bounds=bounds,
@@ -521,6 +547,11 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
         warnings.append("Génération IA du projet dev échouée (Ollama indisponible ou réponse invalide).")
     if count > len(outings):
         warnings.append("Pas assez de sorties à faire dans ta liste.")
+    for activity in [*activities["jeu"], *activities["film_serie"]]:
+        if activity["entier"] and any(maximum < activity["duree_minutes"] for _, maximum in activity.get("limites", ())):
+            warnings.append(
+                f"« {activity['titre']} » dure {activity['duree_minutes']} min, plus que ta limite par jour."
+            )
     for outing in unplaced:
         warnings.append(f"Pas de créneau cette semaine pour la sortie « {outing.nom} ».")
     planning.generation_warning = " ".join(warnings) or None
@@ -628,7 +659,7 @@ def regenerate_project(db: Session, planning: models.GeneratedPlanning) -> model
         days = _days(weekly_input)
         occupied = _occupied_by_blocks(planning.blocks) + _pause_slots(weekly_input)
         blocks = assemble_weekly_blocks(
-            days, occupied, {"projet_dev": [_project_activity(project)]},
+            days, occupied, {"projet_dev": [_limited(weekly_input, _project_activity(project), "projet_dev")]},
             bounds=day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher),
         )
         if not blocks:

@@ -162,6 +162,7 @@ class WeeklyInput(Base):
     # Noms cités dans le message mais absents des compétences enregistrées (JSON)
     competences_libres = Column(Text, nullable=True)
     taches = Column(Text, nullable=True)  # choses à faire citées dans le message (JSON)
+    limites = Column(Text, nullable=True)  # durées maximales par jour (JSON)
     # "HH:MM" ; vide = les valeurs de la configuration
     heure_lever = Column(String(5), nullable=True)
     heure_coucher = Column(String(5), nullable=True)

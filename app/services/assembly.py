@@ -254,6 +254,27 @@ def _fits(activity: dict, remaining: float, slot_started: bool) -> bool:
     return not (slot_started and activity.get("entier") and (activity.get("duree_minutes") or 0) > remaining)
 
 
+def _day_left(activity: dict, jour: date, used: dict) -> float:
+    """
+    Les minutes encore permises ce jour-là. `activity["limites"]` liste des
+    (clé, minutes par jour), une clé pouvant être partagée par plusieurs titres.
+    """
+    return min(
+        (maximum - used.get((key, jour), 0) for key, maximum in activity.get("limites", ())),
+        default=float("inf"),
+    )
+
+
+def _allowed(activity: dict, jour: date, used: dict) -> bool:
+    """Reste-t-il de quoi faire une séance aujourd'hui ? Un épisode ou un film doit tenir en entier."""
+    left = _day_left(activity, jour, used)
+    if left == float("inf"):
+        return True
+    if activity.get("entier"):
+        return (activity.get("duree_minutes") or BLOCK_TARGET_MINUTES) <= left
+    return left >= min(BLOCK_MIN_MINUTES, *(maximum for _, maximum in activity["limites"]))
+
+
 def assemble_weekly_blocks(
     weekdays: list[date],
     occupied: list[dict],
@@ -274,6 +295,7 @@ def assemble_weekly_blocks(
       retard sur sa part. Une catégorie à 0 n'est pas programmée.
     - `preferences` ([{"activite", "jour", "moment"}]) réserve des créneaux à une
       catégorie ; ils sont servis en premier et comptent dans sa part.
+    - Une activité avec des "limites" ne les dépasse sur aucune journée.
     - Un projet dev qui revient est numéroté ("Étape N").
 
     Ne touche pas à la base : retourne des dicts prêts à devenir des PlanningBlock.
@@ -297,6 +319,7 @@ def assemble_weekly_blocks(
 
     result: list[dict] = []
     session_counts: dict[str, int] = {}
+    used: dict[tuple[str, date], float] = {}  # minutes par (clé de limite, jour)
     rotations = {c: 0 for c in groups}
     assigned = {c: 0.0 for c in groups}
     rotation = 0
@@ -309,7 +332,10 @@ def assemble_weekly_blocks(
         while (end_dt - cursor).total_seconds() / 60 >= BLOCK_MIN_MINUTES:
             remaining = (end_dt - cursor).total_seconds() / 60
             started = cursor.time() != interval_start
-            usable = {c: [a for a in group if _fits(a, remaining, started)] for c, group in groups.items()}
+            usable = {
+                c: [a for a in group if _fits(a, remaining, started) and _allowed(a, jour, used)]
+                for c, group in groups.items()
+            }
             if weighted:
                 available = [c for c in groups if _has_sessions_left(usable[c], session_counts)]
                 if not available:
@@ -324,7 +350,7 @@ def assemble_weekly_blocks(
                 )
             else:
                 category = None
-                candidates = [a for a in everything if _fits(a, remaining, started)]
+                candidates = [a for a in everything if _fits(a, remaining, started) and _allowed(a, jour, used)]
                 if not candidates:
                     break
                 activity, rotation = _pick_next_available(candidates, rotation, session_counts, remaining)
@@ -343,8 +369,15 @@ def assemble_weekly_blocks(
                 left = (end_dt - cursor).total_seconds() / 60
                 if cursor > run_start and not _fits(activity, left, True):
                     break
+                if not _allowed(activity, jour, used):
+                    break
                 whole = activity.get("entier") or cap == 1
-                cursor += timedelta(minutes=_next_block_length(left, target, allow_absorb=not whole))
+                length = _next_block_length(left, target, allow_absorb=not whole)
+                if not activity.get("entier"):
+                    length = min(length, _day_left(activity, jour, used))
+                cursor += timedelta(minutes=length)
+                for key, _maximum in activity.get("limites", ()):
+                    used[(key, jour)] = used.get((key, jour), 0) + length
                 session_counts[titre] = session_counts.get(titre, 0) + 1
 
             if cursor == run_start:

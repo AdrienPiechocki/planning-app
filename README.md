@@ -30,6 +30,10 @@ rédige les projets, les séances et les sorties : `gemma4` y réussit mieux que
 Sur un brouillon, tu peux **affiner** une idée en disant ce que tu changerais :
 le projet et ses séances sont réécrits, et la version précédente reste au choix.
 
+Ton message peut limiter le temps par jour d'un titre ou d'un type d'activité
+(« Lain, mais pas plus d'une heure par jour », « 2h de jeu maximum par jour »,
+« un épisode par soir au maximum »).
+
 ## Idées de sorties
 
 Quand la semaine compte une sortie, l'IA en propose trois, choisies dans
