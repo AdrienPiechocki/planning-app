@@ -1,12 +1,17 @@
 """
 Appels à Ollama, et rédaction de l'idée de projet dev.
 
+Deux modèles sont possibles : `OLLAMA_MODEL` lit (message, CV), et
+`OLLAMA_WRITER_MODEL`, s'il est défini, rédige (voir `writing`).
+
 La réponse est contrainte par un schéma JSON (« structured outputs »), Ollama
 garantit donc sa forme.
 """
 import json
 import logging
 import random
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import httpx
 
@@ -68,6 +73,23 @@ class OllamaError(Exception):
     """Levée quand Ollama est injoignable ou renvoie une réponse inexploitable."""
 
 
+_writing: ContextVar[bool] = ContextVar("writing", default=False)
+
+
+@contextmanager
+def writing():
+    """Les appels faits dans ce bloc utilisent le modèle de rédaction."""
+    token = _writing.set(True)
+    try:
+        yield
+    finally:
+        _writing.reset(token)
+
+
+def current_model() -> str:
+    return (_writing.get() and settings.ollama_writer_model) or settings.ollama_model
+
+
 def build_dev_prompt(
     skills: list["models.SkillGoal"], notes_libres: str = "", deja_proposes: list[str] = (),
     interets: list[str] = (),
@@ -102,7 +124,7 @@ def call_ollama(system_prompt: str, user_prompt: str, schema: dict = PROJECT_SCH
     """Appelle l'API chat d'Ollama avec une sortie contrainte, retourne le contenu brut."""
     url = f"{settings.ollama_base_url}/api/chat"
     payload = {
-        "model": settings.ollama_model,
+        "model": current_model(),
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
@@ -192,7 +214,8 @@ def generate_projects(
     for _attempt in range(ATTEMPTS):
         prompt = build_dev_prompt(skills, notes_libres, deja_proposes, () if imposed else interets)
         try:
-            ideas = parse_projects(call_ollama(DEV_SYSTEM_PROMPT, prompt))
+            with writing():
+                ideas = parse_projects(call_ollama(DEV_SYSTEM_PROMPT, prompt))
         except OllamaError as exc:
             logger.warning("Génération du projet dev échouée: %s", exc)
             return []

@@ -11,7 +11,16 @@
     <label for="centres_interet">Tes centres d'intérêt, un par ligne</label>
     <textarea id="centres_interet" name="centres_interet" rows="6"
       placeholder="mon serveur Nextcloud, que j'aimerais automatiser">{{ interests }}</textarea>
-    <p class="muted small">Les idées de projet partent de là. Plus c'est précis (tes projets en cours, ce qui te manque au quotidien), plus elles te serviront.</p>
+    <p class="muted small">Les idées de projet et de sorties partent de là. Plus c'est précis (tes projets en cours, ce qui te manque au quotidien), plus elles te serviront.</p>
+  </div>
+  <button type="submit" class="btn-sm">Enregistrer</button>
+</form>
+
+<form method="post" action="/projets/github" class="card" style="margin-top: 1.5rem;">
+  <div class="field">
+    <label for="github_compte">Ton compte GitHub</label>
+    <input type="text" id="github_compte" name="github_compte" value="{{ github_user }}" placeholder="nom d'utilisateur">
+    <p class="muted small">L'IA proposera aussi des améliorations de tes dépôts. Cite un dépôt dans ton message pour que les idées portent sur lui. Vide = nouveaux projets seulement.</p>
   </div>
   <button type="submit" class="btn-sm">Enregistrer</button>
 </form>
@@ -26,6 +35,7 @@
         <div>
           {% if item.planning_id %}<a href="/planning/{{ item.planning_id }}"><strong>{{ item.titre }}</strong></a>{% else %}<strong>{{ item.titre }}</strong>{% endif %}
           <div class="muted small">{{ item.description }}</div>
+          {% if item.url %}<a class="small" href="{{ item.url }}" target="_blank" rel="noopener">Voir le dépôt</a>{% endif %}
         </div>
       </td>
       <td data-label="Sujets">{{ item.sujets }}</td>

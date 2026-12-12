@@ -12,6 +12,28 @@ dans l'agenda est calculé par un algorithme.
 autres se choisissent en un clic. Elles partent de tes centres d'intérêt, à
 renseigner sur la page « Projets ».
 
+Avec ton compte GitHub (page « Projets »), l'IA propose aussi des améliorations
+de tes dépôts, à partir de leur README, de leurs fichiers et de leurs issues
+ouvertes : deux améliorations de deux dépôts récents, la première placée, et un
+nouveau projet. Cite un dépôt dans ton message pour que les trois idées portent
+sur lui. `GITHUB_TOKEN` (facultatif, voir `.env.example`) ajoute tes dépôts
+privés.
+
+Le projet retenu est découpé en autant d'étapes qu'il a de séances dans la
+semaine : chacune a son objectif et repart de la précédente. Le programme complet
+est affiché au-dessus de la grille.
+
+`OLLAMA_MODEL` lit ton message et ton CV. `OLLAMA_WRITER_MODEL` (facultatif)
+rédige les projets, les séances et les sorties : `gemma4` y réussit mieux que
+`gemma3n`, mais comprend moins bien le message.
+
+## Idées de sorties
+
+Quand la semaine compte une sortie, l'IA en propose trois, choisies dans
+l'agenda « Que faire à Paris » d'après les mêmes centres d'intérêt : la première
+est placée, les deux autres se choisissent en un clic. Les sorties demandées
+dans le message passent avant ; au-delà d'une, les suivantes viennent de ta liste.
+
 ## Démarrage rapide
 
 ```bash

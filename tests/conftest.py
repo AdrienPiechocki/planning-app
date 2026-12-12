@@ -14,6 +14,8 @@ os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///
 os.environ["AUTH_USERNAME"] = ""
 os.environ["AUTH_PASSWORD"] = ""
 os.environ["NEXTCLOUD_URL"] = ""
+os.environ["GITHUB_TOKEN"] = ""
+os.environ["OLLAMA_WRITER_MODEL"] = ""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,7 +23,7 @@ from sqlalchemy import event
 
 from app.database import Base, engine
 from app.main import app
-from app.services import ai
+from app.services import ai, paris_events
 
 if engine.dialect.name == "sqlite":
     # SQLite ignore les clés étrangères par défaut, contrairement à PostgreSQL
@@ -46,6 +48,15 @@ def no_ollama(monkeypatch):
         raise ai.OllamaError("Ollama désactivé pendant les tests")
 
     monkeypatch.setattr(ai, "call_ollama", unavailable)
+
+
+@pytest.fixture(autouse=True)
+def no_agenda(monkeypatch):
+    """Aucun test ne doit interroger le vrai agenda (les tests de l'agenda le simulent)."""
+    def unavailable(*_args, **_kwargs):
+        raise paris_events.httpx.ConnectError("Agenda désactivé pendant les tests")
+
+    monkeypatch.setattr(paris_events.httpx, "get", unavailable)
 
 
 @pytest.fixture

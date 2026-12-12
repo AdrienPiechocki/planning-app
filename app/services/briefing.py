@@ -132,16 +132,14 @@ def clean_shares(raw, fallback: dict) -> dict:
 
 
 def default_outing_count(db: Session) -> int:
-    """Le nombre choisi la dernière fois ; sinon une sortie s'il y en a à faire."""
+    """Le nombre choisi la dernière fois ; sinon une sortie, que l'IA sait proposer."""
     last = (
         db.query(models.WeeklyInput)
         .filter(models.WeeklyInput.repartition.isnot(None))
         .order_by(models.WeeklyInput.id.desc())
         .first()
     )
-    if last:
-        return last.nombre_sorties
-    return 1 if db.query(models.Outing).filter(models.Outing.faite.is_(False)).count() else 0
+    return last.nombre_sorties if last else 1
 
 
 def _words(text: str) -> str:

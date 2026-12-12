@@ -4,7 +4,7 @@
 
 <div class="eyebrow">En Île-de-France</div>
 <h1>Sorties</h1>
-<p class="muted small">Musées, balades, expos... Le planning pioche parmi celles que tu n'as pas encore faites, ou prend celles que tu demandes dans ton message. La durée comprend le trajet.</p>
+<p class="muted small">Musées, balades, expos... Le planning prend celles que tu demandes dans ton message, puis une idée de l'IA tirée de « Que faire à Paris » d'après tes <a href="/projets">centres d'intérêt</a>, puis pioche parmi celles que tu n'as pas encore faites. La durée comprend le trajet.</p>
 <p style="margin-top: 1rem;"><a href="/sorties/agenda" class="btn-link">Chercher dans « Que faire à Paris » →</a></p>
 
 <form method="post" action="/sorties" class="list-add-form card" style="margin-top: 1.5rem;">
@@ -49,5 +49,29 @@
   </tbody>
 </table>
 </div>
+
+{% if ideas %}
+<h2 style="margin-top: 2.5rem;">Proposées par l'IA</h2>
+<p class="muted small">Les 30 dernières. Elles ne sont pas reproposées.</p>
+<div class="stack">
+  {% for idea in ideas %}
+  <div class="card">
+    <div class="block-card__title">
+      {% if idea.url %}<a href="{{ idea.url }}" target="_blank" rel="noopener">{{ idea.nom }}</a>{% else %}{{ idea.nom }}{% endif %}
+    </div>
+    <p class="muted small">{{ idea.pourquoi }} · {{ idea.created_at.strftime('%d/%m/%Y') }}</p>
+    {% if idea.source_id in added %}
+    <span class="status-pill">✓ dans tes sorties</span>
+    {% else %}
+    <form method="post" action="/sorties/agenda/ajouter">
+      <input type="hidden" name="event_id" value="{{ idea.source_id }}">
+      <input type="hidden" name="retour" value="">
+      <button type="submit" class="btn-sm">+ Ajouter à mes sorties</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 
 {% endblock %}
