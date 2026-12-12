@@ -106,3 +106,29 @@ def test_agenda_down_is_reported(client, monkeypatch):
     monkeypatch.setattr(paris_events.httpx, "get", down)
     page = client.get("/sorties/agenda")
     assert page.status_code == 200 and "indisponible" in page.text
+
+
+PAGE = """<script>var h = "lundi de 1 h à 2 h";</script><p>Du vendredi 20 novembre au vendredi 18 décembre</p>
+<p>Le vendredi de 20 h à 21 h, Le vendredi de 19 h 30 à 20 h 30 et Le vendredi de 19&nbsp;h à 20 h</p>
+<p>Un autre article : le samedi de 9 h à 10 h</p>"""
+
+
+def test_hours_are_read_from_the_event_page():
+    hours = paris_events.page_hours(PAGE)
+    assert set(hours) == {4} and sorted(t[0].strftime("%H:%M") for t in hours[4]) == ["19:00", "19:30", "20:00"]
+    assert set(paris_events.page_hours("Du mardi au jeudi et le samedi de 10 h à 18 h")) == {1, 2, 3, 5}
+
+
+@pytest.mark.parametrize("page, expected, unknown", [
+    (PAGE, ("2027-01-08", "19:00", "20:00"), False),
+    ("<p>Rien</p>", ("2027-01-08", "14:00", "17:00"), True),
+])
+def test_all_day_events_get_their_real_time(monkeypatch, page, expected, unknown):
+    monkeypatch.setattr(paris_events.httpx, "get", lambda url, **_kwargs: httpx.Response(
+        200, text=page, request=httpx.Request("GET", url)))
+    event = paris_events.to_event({**RECORD, "occurrences": "2027-01-08T00:00:00+01:00_2027-01-08T23:59:00+01:00"})
+
+    event = paris_events.with_page_hours(event)
+
+    assert place(event_outing(horaires=event["horaires"]))[0] == [expected]
+    assert paris_events.unknown_hours(event) is unknown

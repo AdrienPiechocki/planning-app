@@ -71,7 +71,8 @@ def to_outing(event: dict) -> models.Outing:
         source_id=event["id"], nom=event["nom"], type=event["type"],
         departement=event["departement"], lieu=event["lieu"], url=event["url"],
         date_debut=event["date_debut"], date_fin=event["date_fin"], horaires=event["horaires"],
-        duree_minutes=DURATION_MINUTES, notes="",
+        duree_minutes=DURATION_MINUTES,
+        notes=paris_events.UNKNOWN_HOURS if paris_events.unknown_hours(event) else "",
     )
 
 

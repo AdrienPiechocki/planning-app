@@ -314,7 +314,12 @@ def _propose_outings(db: Session, days: list[date], occupied: list[dict], bounds
     if not events:
         return [], "Pas d'idée de sortie : rien de nouveau dans l'agenda ne tient dans ta semaine."
     found = outing_ideas.choose(events, interests.get_list(db))
-    return found, "" if found else "Pas d'idée de sortie : Ollama est indisponible ou sa réponse est invalide."
+    if not found:
+        return [], "Pas d'idée de sortie : Ollama est indisponible ou sa réponse est invalide."
+    # Les vraies heures, connues après coup, peuvent ne plus convenir à ta semaine.
+    found = [paris_events.with_page_hours(e) for e in found]
+    found = [e for e in found if place_outings(days, occupied, [outing_ideas.to_outing(e)], [], bounds)[0]]
+    return found, "" if found else "Pas d'idée de sortie : les horaires des événements choisis ne te conviennent pas."
 
 
 def _record_outings_as_choices(planning: models.GeneratedPlanning, events: list[dict]) -> None:
@@ -341,7 +346,7 @@ def _record_outings(planning: models.GeneratedPlanning, events: list[dict]) -> N
 def _idea_outing(event: dict) -> models.Outing:
     """La sortie à placer, avec le mot de l'IA en description."""
     outing = outing_ideas.to_outing(event)
-    outing.notes = event["pourquoi"]
+    outing.notes = " ".join(filter(None, [event["pourquoi"], outing.notes]))
     return outing
 
 

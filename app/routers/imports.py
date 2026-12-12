@@ -195,6 +195,7 @@ def agenda_add(event_id: str = Form(...), retour: str = Form(""), db: Session = 
             source_id=event["id"], nom=event["nom"], type=event["type"],
             departement=event["departement"], lieu=event["lieu"], url=event["url"],
             date_debut=event["date_debut"], date_fin=event["date_fin"], horaires=event["horaires"],
+            notes=paris_events.UNKNOWN_HOURS if paris_events.unknown_hours(event) else "",
         ))
         db.commit()
     return RedirectResponse(f"/sorties/agenda?{retour}", status_code=303)
