@@ -23,8 +23,8 @@ def test_activities_stay_between_wake_up_and_bedtime(client):
         assert min(b.heure_debut for b in blocks) == time(7, 0)
         assert max(b.heure_fin for b in blocks) == time(19, 0)
 
-    page = client.get("/semaine").text  # les horaires sont reproposés
-    assert 'value="07:00"' in page and 'value="19:00"' in page
+    page = client.get("/semaine").text  # la semaine suivante repart des valeurs par défaut
+    assert 'value="10:00"' in page and 'value="22:30"' in page
 
 
 def test_outing_waits_for_wake_up():

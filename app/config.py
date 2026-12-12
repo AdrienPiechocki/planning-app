@@ -37,7 +37,8 @@ class Settings(BaseSettings):
     # Plage horaire à remplir et pauses fixes à respecter (recherche/dev/loisir)
     day_start_time: str = "10:00"
     day_end_time: str = "22:30"
-    pause_times: str = "12:30,16:00,20:00"  # heures de pause (repas, coupures)
+    # Pauses (repas, coupures) : "début-fin", ou un début seul de la durée ci-dessous
+    pause_times: str = "12:30-13:30,16:00-16:30,20:00-21:00"
     pause_duration_minutes: int = 30
 
     class Config:

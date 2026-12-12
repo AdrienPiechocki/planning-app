@@ -16,7 +16,7 @@ from app.services.planning_service import (
     refine_project, regenerate_outings, regenerate_project,
 )
 from app.services import github, interests
-from app.services.assembly import MEALS, parse_time
+from app.services.assembly import MEALS, default_pauses, parse_time
 from app.services import ai, briefing, nextcloud_service
 
 router = APIRouter(include_in_schema=False)
@@ -57,12 +57,12 @@ def _semaine_page(request: Request, db: Session, *, semaine_du: str, message: st
         "active": "semaine",
         "semaine_du": semaine_du,
         "message": message,
-        "shares": shares or briefing.default_shares(db),
+        "shares": shares or briefing.DEFAULT_SHARES,
         "share_labels": SHARE_LABELS,
-        "hours": hours or briefing.default_hours(db),
+        "hours": hours or briefing.default_hours(),
         "meals": MEALS,
-        "pauses": briefing.last_pauses(db) if pauses is None else pauses,
-        "outing_count": briefing.default_outing_count(db) if outing_count is None else outing_count,
+        "pauses": default_pauses() if pauses is None else pauses,
+        "outing_count": briefing.DEFAULT_OUTING_COUNT if outing_count is None else outing_count,
         "error": error,
         "recent_inputs": recent_inputs,
     }, status_code=503 if error else 200)
@@ -95,7 +95,7 @@ async def semaine_submit(request: Request, db: Session = Depends(get_db)):
     semaine_du = date.fromisoformat(form["semaine_du"])
     message = form.get("message", "")
     shares = briefing.clean_shares(
-        {key: form.get(f"part_{key}") for key, _ in SHARE_LABELS}, briefing.default_shares(db),
+        {key: form.get(f"part_{key}") for key, _ in SHARE_LABELS}, briefing.DEFAULT_SHARES,
     )
 
     try:
@@ -103,7 +103,7 @@ async def semaine_submit(request: Request, db: Session = Depends(get_db)):
     except ValueError:
         outing_count = 0
 
-    lever, coucher = briefing.default_hours(db)
+    lever, coucher = briefing.default_hours()
     if parse_time(form.get("heure_lever")):
         lever = form["heure_lever"][:5]
     if parse_time(form.get("heure_coucher")):
@@ -111,7 +111,7 @@ async def semaine_submit(request: Request, db: Session = Depends(get_db)):
     hours = (lever, coucher)
     pauses = _pauses_from_form(form)
     if pauses is None:
-        pauses = briefing.last_pauses(db)
+        pauses = default_pauses()
 
     # Les appels à Ollama sont bloquants et longs : hors de la boucle d'événements,
     # pour que le reste de l'application continue de répondre.

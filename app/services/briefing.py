@@ -21,7 +21,9 @@ from app.services.assembly import (
 )
 from app.utils import week_dates
 
+# Les valeurs proposées pour chaque nouvelle semaine (voir aussi `config.py`).
 DEFAULT_SHARES = {"jeu": 35, "film_serie": 25, "projet_dev": 40}
+DEFAULT_OUTING_COUNT = 0
 # Une bibliothèque importée peut compter des centaines de titres : au-delà, l'IA
 # ne reçoit que les plus pertinents pour le message.
 MAX_ITEMS = 60
@@ -89,37 +91,9 @@ Reprends la répartition actuelle, sauf si le message demande de la changer. 0 =
 et ce que tu n'as pas pu prendre en compte (ex: un titre absent de sa bibliothèque)."""
 
 
-def default_shares(db: Session) -> dict:
-    """La répartition utilisée la dernière fois, sinon la répartition par défaut."""
-    last = (
-        db.query(models.WeeklyInput)
-        .filter(models.WeeklyInput.repartition.isnot(None))
-        .order_by(models.WeeklyInput.id.desc())
-        .first()
-    )
-    return json.loads(last.repartition) if last else dict(DEFAULT_SHARES)
-
-
-def default_hours(db: Session) -> tuple[str, str]:
-    """(lever, coucher) utilisés la dernière fois, sinon ceux de la configuration."""
-    last = (
-        db.query(models.WeeklyInput)
-        .filter(models.WeeklyInput.heure_lever.isnot(None))
-        .order_by(models.WeeklyInput.id.desc())
-        .first()
-    )
-    return (last.heure_lever, last.heure_coucher) if last else (settings.day_start_time, settings.day_end_time)
-
-
-def last_pauses(db: Session) -> dict:
-    """Les pauses utilisées la dernière fois, sinon celles de la configuration."""
-    last = (
-        db.query(models.WeeklyInput)
-        .filter(models.WeeklyInput.pauses.isnot(None))
-        .order_by(models.WeeklyInput.id.desc())
-        .first()
-    )
-    return json.loads(last.pauses) if last else default_pauses()
+def default_hours() -> tuple[str, str]:
+    """(lever, coucher) proposés pour chaque nouvelle semaine."""
+    return settings.day_start_time, settings.day_end_time
 
 
 def clean_shares(raw, fallback: dict) -> dict:
@@ -129,17 +103,6 @@ def clean_shares(raw, fallback: dict) -> dict:
     except (KeyError, TypeError, ValueError):
         return dict(fallback)
     return shares if any(shares.values()) else dict(fallback)
-
-
-def default_outing_count(db: Session) -> int:
-    """Le nombre choisi la dernière fois ; sinon une sortie, que l'IA sait proposer."""
-    last = (
-        db.query(models.WeeklyInput)
-        .filter(models.WeeklyInput.repartition.isnot(None))
-        .order_by(models.WeeklyInput.id.desc())
-        .first()
-    )
-    return last.nombre_sorties if last else 1
 
 
 def _words(text: str) -> str:
@@ -241,8 +204,8 @@ def create_week(
     impératifs récurrents s'appliquent et les sujets sont choisis automatiquement.
     """
     message = message.strip()
-    lever, coucher = hours or default_hours(db)
-    pauses = last_pauses(db) if pauses is None else pauses
+    lever, coucher = hours or default_hours()
+    pauses = default_pauses() if pauses is None else pauses
     understood = interpret(db, message, shares, outing_count) if message else {}
     shares = clean_shares(understood.get("repartition"), shares)
     resume = str(understood.get("resume") or "").strip()

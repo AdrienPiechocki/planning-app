@@ -27,12 +27,13 @@ def default_pauses() -> dict[str, list[str]]:
     pauses = {}
     duration = timedelta(minutes=settings.pause_duration_minutes)
     for raw_time in settings.pause_times.split(","):
-        start = parse_time(raw_time.strip())
+        raw_start, _, raw_end = raw_time.partition("-")
+        start = parse_time(raw_start.strip())
         if start is None:
             continue
         meal = ("petit_dejeuner" if start.hour < 11 else "dejeuner" if start.hour < 15
                 else "gouter" if start.hour < 18 else "diner")
-        end = datetime.combine(date.today(), start) + duration
+        end = parse_time(raw_end.strip()) or datetime.combine(date.today(), start) + duration
         pauses[meal] = [start.strftime("%H:%M"), end.strftime("%H:%M")]
     return pauses
 

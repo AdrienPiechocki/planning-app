@@ -129,12 +129,13 @@ def test_unreadable_message_saves_nothing_and_keeps_the_text(client):
         assert db.query(models.WeeklyInput).count() == 0
 
 
-def test_shares_are_remembered(client, library):
+def test_form_shares_apply_to_that_week_only(client, library):
     send(client, "", part_jeu="70", part_film_serie="0", part_projet_dev="30")
 
     with SessionLocal() as db:
-        assert briefing.default_shares(db) == {"jeu": 70, "film_serie": 0, "projet_dev": 30}
-    assert 'value="70"' in client.get("/semaine").text
+        shares = json.loads(db.query(models.WeeklyInput).one().repartition)
+    assert shares == {"jeu": 70, "film_serie": 0, "projet_dev": 30}
+    assert 'value="70"' not in client.get("/semaine").text
 
 
 def test_preference_without_day_or_moment_is_ignored(client, library, monkeypatch):

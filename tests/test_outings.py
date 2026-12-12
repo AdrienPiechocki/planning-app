@@ -6,7 +6,7 @@ import pytest
 
 from app import models
 from app.database import SessionLocal
-from app.services import ai, briefing, outings
+from app.services import ai, outings
 
 MONDAY = date(2027, 1, 4)
 SATURDAY = date(2027, 1, 9)
@@ -109,7 +109,6 @@ def test_message_can_request_an_outing(client, monkeypatch):
     with SessionLocal() as db:
         trip = db.query(models.PlanningBlock).filter_by(categorie=models.ActivityCategory.SORTIE).one()
         assert (trip.jour, trip.heure_debut.hour) == (SATURDAY, 14)
-        assert briefing.default_outing_count(db) == 1
 
 
 @pytest.mark.parametrize("message, expected", [

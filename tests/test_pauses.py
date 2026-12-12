@@ -23,10 +23,13 @@ def test_nothing_is_scheduled_during_meals(client):
     # Le goûter, vidé, ne coupe plus l'après-midi.
     assert any(b.heure_debut < time(16) and b.heure_fin > time(16, 30) for b in blocks)
 
-    page = client.get("/semaine").text  # reproposées la semaine suivante
-    assert 'value="13:30"' in page and 'value="20:15"' in page and 'value="16:00"' not in page
+    page = client.get("/semaine").text  # la semaine suivante repart des valeurs par défaut
+    assert 'value="20:15"' not in page and 'value="16:00"' in page
 
 
 def test_default_pauses_are_offered(client):
     page = client.get("/semaine").text
-    assert 'value="12:30"' in page and 'value="20:00"' in page
+    for value in ("12:30", "13:30", "16:00", "16:30", "20:00", "21:00"):
+        assert f'value="{value}"' in page
+    assert 'name="pause_petit_dejeuner_debut" value=""' in page
+    assert 'name="nombre_sorties" value="0"' in page

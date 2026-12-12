@@ -180,9 +180,9 @@ sorties ; il n'est planifié qu'à ses dates, et un spectacle garde son horaire.
 | `NEXTCLOUD_URL`, `NEXTCLOUD_USERNAME`, `NEXTCLOUD_APP_PASSWORD` | vides | Accès Nextcloud |
 | `NEXTCLOUD_CALENDAR_NAME` | `planning` | Agenda cible (créé s'il n'existe pas) |
 | `LUDODEX_DB_PATH` | `~/.local/share/ludodex/games.db` | Base Ludodex locale |
-| `DAY_START_TIME`, `DAY_END_TIME` | `10:00`, `22:30` | Lever et coucher proposés la première fois |
-| `PAUSE_TIMES` | `12:30,16:00,20:00` | Début des pauses |
-| `PAUSE_DURATION_MINUTES` | `30` | Durée des pauses |
+| `DAY_START_TIME`, `DAY_END_TIME` | `10:00`, `22:30` | Lever et coucher proposés pour chaque semaine |
+| `PAUSE_TIMES` | `12:30-13:30,16:00-16:30,20:00-21:00` | Pauses proposées pour chaque semaine |
+| `PAUSE_DURATION_MINUTES` | `30` | Durée d'une pause indiquée sans heure de fin |
 
 Le mot de passe d'application Nextcloud se génère dans Paramètres → Sécurité.
 Sans configuration Nextcloud, la validation reste possible mais rien n'est
