@@ -21,7 +21,16 @@ DURATION = re.compile(
 )
 CLOCK = re.compile(r"\b\d{1,2}\s*(?:h(?:\d{2})?\b|:\d{2}|heures?\b)", re.IGNORECASE)
 DAY = "|".join(WEEKDAY_NAMES)
-DEADLINE = re.compile(rf"\bavant\s+({DAY})\b", re.IGNORECASE)
+DEADLINE = re.compile(rf"\b(?:avant|d['’]ici)\s+(?:(?:le|ce)\s+)?({DAY}|week-?end)\b", re.IGNORECASE)
+EARLY = re.compile(r"\bd[ée]but de (?:la )?semaine\b", re.IGNORECASE)
+# La phrase suivante précise parfois la tâche : "à faire avant le week-end".
+FOLLOW_UP = re.compile(
+    r"^\W*(?:(?:c['’]est )?[àa] faire|avant|d['’]ici|"
+    r"(?:j['’](?:aimerais|voudrais)|je (?:veux|voudrais|pr[ée]f[èe]re|dois)|il faut)(?: \w+ment)? le faire)\b",
+    re.IGNORECASE,
+)
+SENTENCE_END = re.compile(r"[.;!?\n]")
+BACK_REFERENCE = re.compile(r"^(?:le|la|les) faire\b", re.IGNORECASE)
 WHEN = re.compile(
     rf"\s*\b(?:(?:ce |le )?(?P<jour>{DAY}|week-?end)(?: prochain)?"
     r"(?:\s+(?P<moment1>matin|apr[èe]s-midi|soir))?|(?:ce|le|dans l['’])\s*(?P<moment2>matin|apr[èe]s-midi|soir))\b",
@@ -40,6 +49,22 @@ def _moment(word: str | None) -> str | None:
         return None
     word = word.lower()
     return "matin" if word == "matin" else "soir" if word == "soir" else "apres_midi"
+
+
+def _timing(text: str) -> tuple[str | None, str | None, str | None, str]:
+    """(jour, moment, échéance, texte sans le jour ni le moment)."""
+    if deadline := DEADLINE.search(text):
+        limit = deadline.group(1).lower()
+        return None, None, "samedi" if limit.startswith("week") else limit, text
+    if EARLY.search(text):
+        return None, None, "jeudi", text  # du lundi au mercredi
+    if not (when := WHEN.search(text)):
+        return None, None, None, text
+    day = (when.group("jour") or "").lower() or None
+    if day and day.startswith("week"):
+        day = "samedi"
+    moment = _moment(when.group("moment1") or when.group("moment2"))
+    return day, moment, None, text[:when.start()] + text[when.end():]
 
 
 def requested_tasks(message: str, is_leisure=lambda text: False) -> list[dict]:
@@ -63,17 +88,16 @@ def requested_tasks(message: str, is_leisure=lambda text: False) -> list[dict]:
             continue  # un rendez-vous
         if not trigger.group("que") and not INFINITIVE.match(text):
             continue  # "il faut du temps"
+        if BACK_REFERENCE.match(text):
+            continue  # "je dois le faire avant..." précise la tâche d'avant
         if OTHER_ACTIVITY.search(text) or skill_match.TRIGGER.search(text) or is_leisure(text):
             continue
 
-        deadline = DEADLINE.search(text)
-        day = moment = None
-        if not deadline and (when := WHEN.search(text)):
-            day = (when.group("jour") or "").lower() or None
-            if day and day.startswith("week"):
-                day = "samedi"
-            moment = _moment(when.group("moment1") or when.group("moment2"))
-            text = text[:when.start()] + text[when.end():]
+        day, moment, deadline, text = _timing(text)
+        if end and not (day or moment or deadline):
+            following = SENTENCE_END.split(rest[end.end():].lstrip(" .;!?,\n"))[0]
+            if FOLLOW_UP.match(following):
+                day, moment, deadline, _ = _timing(following)
         name = re.sub(r"\s*\bcette semaine\b", "", text, flags=re.IGNORECASE).strip(" :-")
         if not name:
             continue
@@ -82,6 +106,6 @@ def requested_tasks(message: str, is_leisure=lambda text: False) -> list[dict]:
             "duree": min(max(duration, 15), 8 * 60),
             "jour": day,
             "moment": moment,
-            "avant": deadline.group(1).lower() if deadline else None,
+            "avant": deadline,
         })
     return tasks

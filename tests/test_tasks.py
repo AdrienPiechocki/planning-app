@@ -67,3 +67,29 @@ def test_task_on_the_weekend(client, monkeypatch):
     [block] = task_blocks()
     assert block.jour.weekday() == 5
     assert block.heure_debut >= time(12, 30)
+
+
+@pytest.mark.parametrize("message, limit", [
+    ("Je dois emballer les cadeaux avant le week-end", "samedi"),
+    ("Je dois emballer les cadeaux, à faire avant le week-end.", "samedi"),
+    ("Je dois emballer les cadeaux. À faire avant ce weekend", "samedi"),
+    ("Je dois emballer les cadeaux, j'aimerais le faire en début de semaine.", "jeudi"),
+    ("Je dois emballer les cadeaux. Je dois absolument le faire avant vendredi.", "vendredi"),
+])
+def test_deadline(message, limit):
+    [task] = requested_tasks(message)
+    assert (task["jour"], task["avant"]) == (None, limit)
+    assert task["nom"].startswith("Emballer les cadeaux")
+
+
+def test_a_later_sentence_about_something_else_is_ignored():
+    [task] = requested_tasks("Je dois emballer les cadeaux. Je veux voir un film avant samedi.")
+    assert task["avant"] is None
+
+
+def test_task_due_before_the_weekend_stays_in_the_week(client, monkeypatch):
+    send(client, monkeypatch, "Je dois emballer les cadeaux avant le week-end. Samedi je veux jouer.",
+         {"inclure_weekend": True})
+
+    [block] = task_blocks()
+    assert block.jour.weekday() < 5
