@@ -27,6 +27,9 @@ est affiché au-dessus de la grille.
 rédige les projets, les séances et les sorties : `gemma4` y réussit mieux que
 `gemma3n`, mais comprend moins bien le message.
 
+Sur un brouillon, tu peux **affiner** une idée en disant ce que tu changerais :
+le projet et ses séances sont réécrits, et la version précédente reste au choix.
+
 ## Idées de sorties
 
 Quand la semaine compte une sortie, l'IA en propose trois, choisies dans

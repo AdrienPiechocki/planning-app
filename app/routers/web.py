@@ -13,7 +13,7 @@ from app.utils import next_monday, week_dates, WEEKDAY_NAMES_FR
 from app.web_templates import templates
 from app.services.planning_service import (
     choose_outing, choose_project, generate_planning as generate_planning_service, regenerate_llm_blocks,
-    regenerate_outings, regenerate_project,
+    refine_project, regenerate_outings, regenerate_project,
 )
 from app.services import github, interests
 from app.services.assembly import MEALS, parse_time
@@ -227,6 +227,15 @@ def choose_project_web(planning_id: int, idea_id: int, db: Session = Depends(get
     if planning and planning.statut != models.PlanningStatus.VALIDE:
         choose_project(db, planning, idea_id)
     return RedirectResponse(f"/planning/{planning_id}", status_code=303)
+
+
+@router.post("/planning/{planning_id}/projet/{idea_id}/affiner")
+def refine_project_web(planning_id: int, idea_id: int, remarque: str = Form(""), db: Session = Depends(get_db)):
+    planning = db.get(models.GeneratedPlanning, planning_id)
+    if not planning or planning.statut == models.PlanningStatus.VALIDE:
+        return RedirectResponse(f"/planning/{planning_id}", status_code=303)
+    refine_project(db, planning, idea_id, remarque)
+    return _back_to_planning(planning)
 
 
 @router.post("/planning/{planning_id}/regenerate-outings")

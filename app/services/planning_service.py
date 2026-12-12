@@ -16,7 +16,7 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app import models
-from app.services import ai, github, improvements, interests, outing_ideas, paris_events, sessions
+from app.services import ai, github, improvements, interests, outing_ideas, paris_events, refine, sessions
 from app.services.outings import place_outings, select_outings
 from app.services.assembly import (
     BLOCK_TARGET_MINUTES, assemble_weekly_blocks, compute_pause_slots, day_bounds, parse_time, place_tasks,
@@ -405,6 +405,38 @@ def choose_outing(db: Session, planning: models.GeneratedPlanning, idea_id: int)
     _add_blocks(db, planning, blocks)
     db.commit()
     db.refresh(planning)
+
+
+def refine_project(db: Session, planning: models.GeneratedPlanning, idea_id: int, remark: str) -> None:
+    """
+    Retravaille une idée d'après la remarque, et la met au planning. Les versions
+    précédentes restent au choix, pour pouvoir revenir en arrière.
+    """
+    planning.generation_warning = None
+    selected = (models.ProjectStatus.PROPOSE.value, models.ProjectStatus.EN_COURS.value)
+    idea = next((
+        i for i in planning.project_ideas
+        if i.id == idea_id and i.statut in (*selected, models.ProjectStatus.ALTERNATIVE.value)
+    ), None)
+    if not idea or not remark.strip():
+        return
+    refined = refine.refine(idea, remark.strip())
+    if not refined:
+        planning.generation_warning = "L'idée n'a pas pu être affinée : Ollama est indisponible. Réessaie."
+        return
+
+    for other in planning.project_ideas:
+        if other.statut in selected:
+            other.statut = models.ProjectStatus.ALTERNATIVE.value
+    planning.project_ideas.append(models.ProjectIdea(
+        titre=refined["titre"], description=refined["description"], sujets=idea.sujets,
+        skill_ids=idea.skill_ids, url=idea.url, statut=models.ProjectStatus.PROPOSE.value,
+    ))
+    _rename_dev_blocks(planning, refined["titre"], _described(refined["description"], idea.url))
+    planning.generation_warning = _detail_sessions(
+        planning, refined["titre"], refined["description"], idea.url,
+    ) or None
+    db.commit()
 
 
 def _add_blocks(db: Session, planning: models.GeneratedPlanning, blocks: list[dict]) -> None:

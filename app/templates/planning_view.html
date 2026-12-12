@@ -2,6 +2,17 @@
 {% block title %}Planning{% endblock %}
 {% block content %}
 
+{% macro refine_form(idea) %}
+<form method="post" action="/planning/{{ planning.id }}/projet/{{ idea.id }}/affiner"
+      x-data="{ sending: false }" @submit="sending = true" style="margin-top: 0.6rem;">
+  <div class="field">
+    <textarea name="remarque" rows="2" required aria-label="Ta remarque sur « {{ idea.titre }} »"
+      placeholder="Plutôt en ligne de commande, et sans base de données."></textarea>
+  </div>
+  <button type="submit" class="btn-sm" :disabled="sending" x-text="sending ? 'Réécriture en cours…' : 'Affiner'">Affiner</button>
+</form>
+{% endmacro %}
+
 {% if generation_warning %}
 <div class="banner banner--warning">
   ⚠ Génération IA incomplète : {{ generation_warning }}<br>
@@ -93,6 +104,16 @@
 </div>
 {% endif %}
 
+{% set current = planning.project_ideas|selectattr('statut', 'in', ['propose', 'en_cours'])|list|last %}
+{% if current and planning.statut.value != 'valide' %}
+<div class="card" style="margin-bottom: 1.5rem;">
+  <h2 style="margin-top: 0;">{{ current.titre }}</h2>
+  <p class="small">{{ current.description }}</p>
+  <p class="muted small" style="margin-bottom: 0;">Dis ce que tu changerais : le projet et ses séances seront réécrits. La version actuelle restera dans les autres idées.</p>
+  {{ refine_form(current) }}
+</div>
+{% endif %}
+
 {% set alternatives = planning.project_ideas|selectattr('statut', 'equalto', 'alternative')|list %}
 {% if alternatives and planning.statut.value != 'valide' %}
 <div class="card" style="margin-bottom: 1.5rem;">
@@ -102,6 +123,10 @@
     <div><strong>{{ idea.titre }}</strong><div class="muted small">{{ idea.description }}</div></div>
     <button type="submit" class="btn-sm">Choisir</button>
   </form>
+  <details>
+    <summary class="small muted" style="cursor: pointer;">Affiner cette idée</summary>
+    {{ refine_form(idea) }}
+  </details>
   {% endfor %}
 </div>
 {% endif %}

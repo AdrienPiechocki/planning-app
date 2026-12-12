@@ -69,6 +69,11 @@ COMMON_WORDS = set("""
 """.split())
 
 
+def single_idea_schema() -> dict:
+    ideas = {**PROJECT_SCHEMA["properties"]["idees"], "minItems": 1, "maxItems": 1}
+    return {**PROJECT_SCHEMA, "properties": {"idees": ideas}}
+
+
 class OllamaError(Exception):
     """Levée quand Ollama est injoignable ou renvoie une réponse inexploitable."""
 
