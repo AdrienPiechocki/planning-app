@@ -148,3 +148,23 @@ def test_preference_without_day_or_moment_is_ignored(client, library, monkeypatc
     with SessionLocal() as db:
         saved = json.loads(db.query(models.WeeklyInput).one().preferences)
         assert [p["activite"] for p in saved] == ["film_serie"]
+
+
+@pytest.mark.parametrize("message, expected", [
+    ("Je dois emballer les cadeaux avant le week-end.", False),
+    ("Je ne veux rien ce week-end.", False),
+    ("Je garde samedi et dimanche libres.", False),
+    ("Une semaine tranquille.", False),
+    ("Ce week-end je veux jouer.", True),
+    ("Entretien samedi à 10h", True),
+])
+def test_weekend_stays_off_unless_asked(client, library, monkeypatch, message, expected):
+    fake_ollama(monkeypatch, {"inclure_weekend": True, "preferences": [
+        {"activite": "jeu", "jour": "samedi", "moment": "tous"},
+    ]})
+    send(client, message)
+
+    with SessionLocal() as db:
+        assert db.query(models.WeeklyInput).one().inclure_weekend is expected
+        weekend = [b for b in db.query(models.PlanningBlock) if b.jour.weekday() >= 5]
+        assert bool(weekend) is expected

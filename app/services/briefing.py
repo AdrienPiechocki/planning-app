@@ -65,7 +65,6 @@ SCHEMA = _object({
         "heure_debut": _STRING, "heure_fin": _STRING,
     })),
     "imperatifs_recurrents_annules": _IDS,
-    "inclure_weekend": {"type": "boolean"},
     "resume": _STRING,
 })
 
@@ -86,7 +85,6 @@ Reprends la répartition actuelle, sauf si le message demande de la changer. 0 =
 - "imperatifs_exceptionnels" : rendez-vous et obligations ponctuels mentionnés, avec les heures au format "HH:MM" \
 ("" si inconnues). Si la fin n'est pas précisée, compte une heure.
 - "imperatifs_recurrents_annules" : identifiants des impératifs récurrents que l'utilisateur annule cette semaine.
-- "inclure_weekend" : true seulement si l'utilisateur parle de planifier le samedi ou le dimanche.
 - "resume" : une à trois phrases, adressées à l'utilisateur en le tutoyant, disant ce que tu as retenu \
 et ce que tu n'as pas pu prendre en compte (ex: un titre absent de sa bibliothèque)."""
 
@@ -171,6 +169,24 @@ def build_context(db: Session, message: str = "") -> str:
         ],
     }
     return json.dumps(data, ensure_ascii=False)
+
+
+# "avant le week-end" est une échéance, pas une demande de l'occuper.
+WEEKEND = re.compile(r"\b(samedi|dimanche|week[- ]?ends?)\b", re.IGNORECASE)
+# Ce qui montre qu'on veut au contraire garder ces jours libres
+WEEKEND_OFF = re.compile(r"\b(off|libres?|repos|reposer|rien)\b")
+
+
+def _asks_for_weekend(message: str) -> bool:
+    """
+    Le message demande-t-il quelque chose le samedi ou le dimanche ? Le code en
+    décide : un petit modèle active le week-end au premier mot qui l'évoque.
+    """
+    for clause in title_match.CLAUSE_END.split(task_match.DEADLINE.sub(" ", message)):
+        text = title_match.plain(clause)
+        if WEEKEND.search(clause) and not title_match.NEGATION.search(text) and not WEEKEND_OFF.search(text):
+            return True
+    return False
 
 
 def interpret(db: Session, message: str, shares: dict, outing_count: int) -> dict:
@@ -332,10 +348,11 @@ def create_week(
                   else "%d h %02d" % divmod(limit["minutes"], 60) if limit["minutes"] >= 60
                   else f"{limit['minutes']} min")
         resume = f"{resume} Pas plus de {amount} par jour pour {what}.".strip()
-    weekend_days = WEEKDAY_NAMES[5:]
-    include_weekend = understood.get("inclure_weekend") is True or any(
-        item.get("jour") in weekend_days for item in preferences + exceptions + tasks
-    )
+    # Sans demande, le week-end reste libre, quoi qu'en dise le modèle.
+    include_weekend = _asks_for_weekend(said)
+    if not include_weekend:
+        preferences = [p for p in preferences if p.get("jour") not in WEEKDAY_NAMES[5:]]
+        exceptions = [e for e in exceptions if e["jour"] not in WEEKDAY_NAMES[5:]]
     days = week_dates(semaine_du, include_weekend=True)
 
     weekly_input = models.WeeklyInput(
