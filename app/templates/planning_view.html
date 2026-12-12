@@ -48,6 +48,9 @@
     <form method="post" action="/planning/{{ planning.id }}/regenerate-project" onsubmit="return confirm('Proposer d\'autres idées de projet dev ? Le reste du planning ne change pas.');">
       <button type="submit" class="btn">↻ Autres idées de projet</button>
     </form>
+    <form method="post" action="/planning/{{ planning.id }}/regenerate-outings" onsubmit="return confirm('Proposer d\'autres sorties ? Les loisirs qui gênent sont déplacés.');">
+      <button type="submit" class="btn">↻ Autres idées de sorties</button>
+    </form>
     <form method="post" action="/planning/{{ planning.id }}/validate" onsubmit="return confirm('Valider ce planning ? Il sera synchronisé sur Nextcloud et ne sera plus modifiable.');">
       <button type="submit" class="btn-primary">Valider et synchroniser →</button>
     </form>
@@ -77,6 +80,19 @@
   </div>
 </div>
 
+{% set sessions = planning.blocks|selectattr('categorie.value', 'equalto', 'projet_dev')|selectattr('heure_debut')|sort(attribute='jour,heure_debut') %}
+{% if sessions %}
+<div class="card" style="margin-bottom: 1.5rem;">
+  <h2 style="margin-top: 0;">Programme du projet : {{ sessions[0].titre }}</h2>
+  {% for block in sessions %}
+  <p class="small">
+    <strong>{{ block.jour.strftime('%d/%m') }}, {{ block.heure_debut.strftime('%H:%M') }} – {{ block.heure_fin.strftime('%H:%M') }}</strong><br>
+    <span class="muted">{{ block.description|short_links }}</span>
+  </p>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% set alternatives = planning.project_ideas|selectattr('statut', 'equalto', 'alternative')|list %}
 {% if alternatives and planning.statut.value != 'valide' %}
 <div class="card" style="margin-bottom: 1.5rem;">
@@ -84,6 +100,22 @@
   {% for idea in alternatives %}
   <form method="post" action="/planning/{{ planning.id }}/projet/{{ idea.id }}" style="display: flex; gap: 1rem; align-items: center; justify-content: space-between; margin-top: 0.8rem;">
     <div><strong>{{ idea.titre }}</strong><div class="muted small">{{ idea.description }}</div></div>
+    <button type="submit" class="btn-sm">Choisir</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% set outing_choices = planning.outing_ideas|selectattr('statut', 'equalto', 'alternative')|list %}
+{% if outing_choices and planning.statut.value != 'valide' %}
+<div class="card" style="margin-bottom: 1.5rem;">
+  <h2 style="margin-top: 0;">Autres idées de sorties</h2>
+  {% for idea in outing_choices %}
+  <form method="post" action="/planning/{{ planning.id }}/sortie/{{ idea.id }}" style="display: flex; gap: 1rem; align-items: center; justify-content: space-between; margin-top: 0.8rem;">
+    <div>
+      <strong>{% if idea.url %}<a href="{{ idea.url }}" target="_blank" rel="noopener">{{ idea.nom }}</a>{% else %}{{ idea.nom }}{% endif %}</strong>
+      <div class="muted small">{{ idea.pourquoi }}</div>
+    </div>
     <button type="submit" class="btn-sm">Choisir</button>
   </form>
   {% endfor %}

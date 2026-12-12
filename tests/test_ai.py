@@ -27,3 +27,15 @@ def test_request_uses_a_json_schema(monkeypatch):
 def test_unusable_answers_are_rejected(raw):
     with pytest.raises(ai.OllamaError):
         ai.parse_project(raw)
+
+
+def test_writer_model_only_applies_to_writing(monkeypatch):
+    monkeypatch.setattr(ai.settings, "ollama_model", "lecteur")
+    monkeypatch.setattr(ai.settings, "ollama_writer_model", "redacteur")
+    with ai.writing():
+        assert ai.current_model() == "redacteur"
+    assert ai.current_model() == "lecteur"
+
+    monkeypatch.setattr(ai.settings, "ollama_writer_model", "")
+    with ai.writing():
+        assert ai.current_model() == "lecteur"

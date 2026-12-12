@@ -12,8 +12,10 @@ Vue d'ensemble :
 - SyncLog               : historique des synchronisations vers Nextcloud
 - Outing                : sorties en Île-de-France (musée, balade...)
 - ProjectIdea           : historique des projets dev proposés par l'IA et leur avancement
+- OutingIdea            : sorties de l'agenda proposées par l'IA
 """
 import enum
+import json
 from datetime import datetime
 
 from sqlalchemy import (
@@ -202,6 +204,7 @@ class GeneratedPlanning(Base):
     sync_logs = relationship("SyncLog", cascade="all, delete-orphan")
     # Pas de suppression en cascade : l'historique survit au planning.
     project_ideas = relationship("ProjectIdea", order_by="ProjectIdea.id")
+    outing_ideas = relationship("OutingIdea", order_by="OutingIdea.id")
 
 
 class PlanningBlock(Base):
@@ -251,8 +254,27 @@ class ProjectIdea(Base):
     description = Column(Text, default="")
     sujets = Column(Text, default="")  # noms des compétences, pour l'affichage
     skill_ids = Column(Text, default="[]")  # IDs des compétences, pour regénérer sur les mêmes sujets
+    url = Column(String(1000), nullable=True)  # dépôt GitHub, pour une amélioration
     statut = Column(String(20), nullable=False, default=ProjectStatus.PROPOSE.value)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class OutingIdea(Base):
+    __tablename__ = "outing_ideas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    planning_id = Column(Integer, ForeignKey("generated_plannings.id", ondelete="SET NULL"), nullable=True)
+    source_id = Column(String(50), nullable=False)  # identifiant dans l'agenda
+    nom = Column(String(200), nullable=False)
+    pourquoi = Column(Text, default="")
+    evenement = Column(Text, nullable=False)  # JSON : l'événement, pour le placer plus tard
+    # "propose" (au planning), "alternative" (au choix) ou "ecarte"
+    statut = Column(String(20), nullable=False, default=ProjectStatus.PROPOSE.value)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    @property
+    def url(self) -> str:
+        return json.loads(self.evenement).get("url") or ""
 
 
 class Outing(Base):

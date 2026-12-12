@@ -1,4 +1,4 @@
-"""Les centres d'intérêt, qui orientent les idées de projet."""
+"""Les centres d'intérêt, qui orientent les idées de projet et de sorties."""
 import re
 
 from sqlalchemy.orm import Session

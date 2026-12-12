@@ -5,8 +5,8 @@ Principe de conception :
 - Les impératifs sont insérés de façon DÉTERMINISTE : ce sont des faits exacts
   (dates/heures) qu'on ne laisse pas une IA déplacer ou halluciner.
 - Le choix des sujets de la semaine est un algorithme (`selection.py`).
-- L'IA comprend le message de l'utilisateur (`briefing.py`) et rédige l'idée de
-  projet dev (`ai.py`).
+- L'IA comprend le message de l'utilisateur (`briefing.py`), rédige l'idée de
+  projet dev (`ai.py`, ou `improvements.py` pour tes dépôts GitHub) et choisit des sorties dans l'agenda (`outing_ideas.py`).
 - La répartition sur les créneaux libres est un algorithme (`assembly.py`).
 """
 import json
@@ -16,7 +16,7 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app import models
-from app.services import ai, interests
+from app.services import ai, github, improvements, interests, outing_ideas, paris_events, sessions
 from app.services.outings import place_outings, select_outings
 from app.services.assembly import (
     BLOCK_TARGET_MINUTES, assemble_weekly_blocks, compute_pause_slots, day_bounds, parse_time, place_tasks,
@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 
 WEEKDAY_NAMES = [name.lower() for name in WEEKDAY_NAMES_FR]
 HISTORY_SIZE = 30  # nombre de projets passés signalés à l'IA pour éviter les répétitions
+# Les idées de projet comme de sorties : une au planning, les autres au choix.
+OPEN_STATUSES = (models.ProjectStatus.PROPOSE.value, models.ProjectStatus.ALTERNATIVE.value)
 # Ce que "Tout régénérer" remplace : tout sauf les impératifs.
 GENERATED_CATEGORIES = (
     models.ActivityCategory.LOISIR, models.ActivityCategory.PROJET_DEV, models.ActivityCategory.SORTIE,
@@ -148,15 +150,48 @@ def build_loisir_activity(media_item: models.MediaItem, notes_libres: str = "") 
 
 
 def _project_activity(project: dict) -> dict:
-    return {**project, "categorie": "projet_dev", "duree_minutes": BLOCK_TARGET_MINUTES, "max_sessions": None}
+    return {**project, "description": _described(project["description"], project.get("url")),
+            "categorie": "projet_dev", "duree_minutes": BLOCK_TARGET_MINUTES, "max_sessions": None}
+
+
+def _described(description: str, url: str | None) -> str:
+    """La description d'un bloc, avec le lien du dépôt à améliorer."""
+    return " — ".join(filter(None, [description, url]))
+
+
+def _propose_improvements(
+    db: Session, skills: list, message: str, notes: str, history: list[str],
+) -> tuple[list[dict], str, bool]:
+    """
+    (idées, avertissement, dépôt cité). Un dépôt cité dans la demande reçoit les
+    trois idées ; sinon deux dépôts en reçoivent une chacun, et aucun si la
+    demande décrit autre chose.
+    """
+    user = github.get_user(db)
+    if not user:
+        return [], "", False
+    try:
+        repos = github.list_repos(user)
+    except github.GitHubError:
+        return [], "Pas d'amélioration de tes projets : GitHub est indisponible.", False
+    named = improvements.named_repos(repos, f"{message}\n{notes}")
+    if named:
+        return improvements.improve(named[0], skills, notes, history, ai.IDEAS), "", True
+    if notes.strip():
+        return [], "", False
+    found = []
+    for repo in improvements.pick_repos(repos, skills):
+        found += improvements.improve(repo, skills, "", history, 1)
+    return found, "", False
 
 
 def _propose_projects(
     db: Session, weekly_input: models.WeeklyInput, skills: list, autre_idee: bool = False,
-) -> list[dict]:
+) -> tuple[list[dict], str]:
     """
-    Demande des idées à l'IA, en lui signalant les projets déjà proposés. Pour
-    d'« autres idées », celle du message n'est plus imposée.
+    (idées, avertissement) : des améliorations de tes dépôts d'abord, complétées
+    par un nouveau projet. L'IA connaît les projets déjà proposés. Pour d'« autres
+    idées », celle du message n'est plus imposée.
     """
     previous = (
         db.query(models.ProjectIdea.titre)
@@ -165,9 +200,19 @@ def _propose_projects(
         .all()
     )
     notes = "" if autre_idee else weekly_input.notes_projet_dev or ""
-    return ai.generate_projects(
-        skills, notes, [titre for (titre,) in previous], interests.get_list(db), exiger_nouveau=autre_idee,
-    )
+    history = [titre for (titre,) in previous]
+    message = "" if autre_idee else weekly_input.message or ""
+    improved, warning, named = _propose_improvements(db, skills, message, notes, history)
+    if named and improved:
+        return improved, warning
+    fresh = ai.generate_projects(skills, notes, history, interests.get_list(db), exiger_nouveau=autre_idee)
+    return (improved + fresh[:1] if improved else fresh), warning
+
+
+def _discard_open(ideas: list) -> None:
+    for idea in ideas:
+        if idea.statut in OPEN_STATUSES:
+            idea.statut = models.ProjectStatus.ECARTE.value
 
 
 def _record_projects(planning: models.GeneratedPlanning, skills: list, ideas: list[dict]) -> None:
@@ -175,17 +220,15 @@ def _record_projects(planning: models.GeneratedPlanning, skills: list, ideas: li
     Enregistre les nouvelles idées : la première est mise au planning, les autres
     restent au choix. Les précédentes restées sans suite sont écartées.
     """
-    open_statuses = (models.ProjectStatus.PROPOSE.value, models.ProjectStatus.ALTERNATIVE.value)
-    for idea in planning.project_ideas:
-        if idea.statut in open_statuses:
-            idea.statut = models.ProjectStatus.ECARTE.value
+    _discard_open(planning.project_ideas)
     for index, idea in enumerate(ideas):
         planning.project_ideas.append(models.ProjectIdea(
             titre=idea["titre"],
             description=idea["description"],
-            sujets=" + ".join(s.nom for s in skills),
+            sujets="GitHub" if idea.get("url") else " + ".join(s.nom for s in skills),
+            url=idea.get("url"),
             skill_ids=json.dumps([s.id for s in skills if s.id is not None]),
-            statut=open_statuses[0 if index == 0 else 1],
+            statut=OPEN_STATUSES[0 if index == 0 else 1],
         ))
 
 
@@ -202,6 +245,26 @@ def _rename_dev_blocks(planning: models.GeneratedPlanning, title: str, descripti
         block.description = step_description(description, step)
 
 
+def _minutes(block: models.PlanningBlock) -> int:
+    return (block.heure_fin.hour - block.heure_debut.hour) * 60 + block.heure_fin.minute - block.heure_debut.minute
+
+
+def _detail_sessions(planning: models.GeneratedPlanning, title: str, description: str, url: str | None) -> str:
+    """
+    Donne à chaque séance son étape du projet. Si l'IA échoue, les blocs gardent
+    la description du projet, et on retourne un avertissement.
+    """
+    blocks = [b for b in _dev_blocks(planning) if b.heure_debut and b.heure_fin]
+    if not blocks:
+        return ""
+    steps = sessions.plan(title, description, url, [_minutes(b) for b in blocks])
+    if not steps:
+        return "Le détail des séances du projet n'a pas pu être rédigé."
+    for number, (block, step) in enumerate(zip(blocks, steps), start=1):
+        block.description = _described(f"Séance {number}/{len(blocks)} : {step}", url)
+    return ""
+
+
 def choose_project(db: Session, planning: models.GeneratedPlanning, idea_id: int) -> None:
     """Met au planning une des autres idées proposées, sur les mêmes créneaux."""
     chosen = next((
@@ -214,8 +277,134 @@ def choose_project(db: Session, planning: models.GeneratedPlanning, idea_id: int
         if idea.statut == models.ProjectStatus.PROPOSE.value:
             idea.statut = models.ProjectStatus.ALTERNATIVE.value
     chosen.statut = models.ProjectStatus.PROPOSE.value
-    _rename_dev_blocks(planning, chosen.titre, chosen.description)
+    _rename_dev_blocks(planning, chosen.titre, _described(chosen.description, chosen.url))
+    planning.generation_warning = _detail_sessions(planning, chosen.titre, chosen.description, chosen.url) or None
     db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Idées de sorties
+# ---------------------------------------------------------------------------
+def _propose_outings(db: Session, days: list[date], occupied: list[dict], bounds) -> tuple[list[dict], str]:
+    """
+    (événements choisis par l'IA, avertissement). Ce qui a déjà été proposé ou
+    figure dans la liste des sorties n'est pas reproposé.
+    """
+    known = {source for (source,) in db.query(models.OutingIdea.source_id)}
+    known |= {source for (source,) in db.query(models.Outing.source_id) if source}
+    try:
+        events = outing_ideas.candidates(days, occupied, known, bounds)
+    except paris_events.AgendaError:
+        return [], "Pas d'idée de sortie : l'agenda « Que faire à Paris » est indisponible."
+    if not events:
+        return [], "Pas d'idée de sortie : rien de nouveau dans l'agenda ne tient dans ta semaine."
+    found = outing_ideas.choose(events, interests.get_list(db))
+    return found, "" if found else "Pas d'idée de sortie : Ollama est indisponible ou sa réponse est invalide."
+
+
+def _record_outings_as_choices(planning: models.GeneratedPlanning, events: list[dict]) -> None:
+    for event in events:
+        planning.outing_ideas.append(models.OutingIdea(
+            source_id=event["id"],
+            nom=event["nom"],
+            pourquoi=event["pourquoi"],
+            evenement=outing_ideas.dump(event),
+            statut=models.ProjectStatus.ALTERNATIVE.value,
+        ))
+
+
+def _record_outings(planning: models.GeneratedPlanning, events: list[dict]) -> None:
+    """La première est au planning, les autres au choix."""
+    _discard_open(planning.outing_ideas)
+    _record_outings_as_choices(planning, events)
+    if events:
+        next(i for i in planning.outing_ideas
+             if i.statut == models.ProjectStatus.ALTERNATIVE.value
+             and i.source_id == events[0]["id"]).statut = models.ProjectStatus.PROPOSE.value
+
+
+def _idea_outing(event: dict) -> models.Outing:
+    """La sortie à placer, avec le mot de l'IA en description."""
+    outing = outing_ideas.to_outing(event)
+    outing.notes = event["pourquoi"]
+    return outing
+
+
+def _idea_block(planning: models.GeneratedPlanning, idea: models.OutingIdea) -> models.PlanningBlock | None:
+    title = f"Sortie : {idea.nom}"[:300]
+    return next((
+        b for b in planning.blocks if b.categorie == models.ActivityCategory.SORTIE and b.titre == title
+    ), None)
+
+
+def _make_room(planning: models.GeneratedPlanning, taken: dict) -> None:
+    """Déplace (ou retire) les loisirs et le projet dev qui chevauchent la nouvelle sortie."""
+    weekly_input = planning.weekly_input
+    start, end = parse_time(taken["heure_debut"]), parse_time(taken["heure_fin"])
+    movable = (models.ActivityCategory.LOISIR, models.ActivityCategory.PROJET_DEV)
+    moved = [
+        b for b in planning.blocks
+        if b.categorie in movable and b.jour.isoformat() == taken["jour"]
+        and b.heure_debut and b.heure_fin and b.heure_debut < end and b.heure_fin > start
+    ]
+    if not moved:
+        return
+    occupied = _occupied_by_blocks([b for b in planning.blocks if b not in moved])
+    steps = [b.description for b in _dev_blocks(planning)]
+    tasks = [{
+        "block": b, "jour": WEEKDAY_NAMES[b.jour.weekday()],
+        "duree": (b.heure_fin.hour - b.heure_debut.hour) * 60 + b.heure_fin.minute - b.heure_debut.minute,
+    } for b in moved]
+    placed = place_tasks(
+        _days(weekly_input), occupied + [taken] + _pause_slots(weekly_input), tasks,
+        day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher),
+    )
+    for task, jour, new_start, new_end in placed:
+        if new_start is None:
+            planning.blocks.remove(task["block"])  # delete-orphan : supprimé de la base
+        else:
+            task["block"].jour, task["block"].heure_debut, task["block"].heure_fin = jour, new_start, new_end
+    for block, step in zip(_dev_blocks(planning), steps):
+        block.description = step
+
+
+def choose_outing(db: Session, planning: models.GeneratedPlanning, idea_id: int) -> None:
+    """Met au planning une des autres sorties proposées, à la place de celle qui y est."""
+    planning.generation_warning = None
+    chosen = next((
+        i for i in planning.outing_ideas
+        if i.id == idea_id and i.statut == models.ProjectStatus.ALTERNATIVE.value
+    ), None)
+    if not chosen:
+        return
+    current = next((i for i in planning.outing_ideas if i.statut == models.ProjectStatus.PROPOSE.value), None)
+    old_block = _idea_block(planning, current) if current else None
+
+    weekly_input = planning.weekly_input
+    fixed = (
+        models.ActivityCategory.IMPERATIF_RECURRENT, models.ActivityCategory.IMPERATIF_EXCEPTIONNEL,
+        models.ActivityCategory.SORTIE,
+    )
+    kept = [b for b in planning.blocks if b.categorie in fixed and b is not old_block]
+    other_days = {b.jour for b in kept if b.categorie == models.ActivityCategory.SORTIE}
+    blocks, _ = place_outings(
+        [d for d in _days(weekly_input) if d not in other_days], _occupied_by_blocks(kept),
+        [_idea_outing(outing_ideas.load(chosen.evenement))], json.loads(weekly_input.preferences or "[]"),
+        day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher),
+    )
+    if not blocks:
+        planning.generation_warning = f"Pas de créneau cette semaine pour la sortie « {chosen.nom} »."
+        return
+
+    if old_block:
+        planning.blocks.remove(old_block)
+    if current:
+        current.statut = models.ProjectStatus.ALTERNATIVE.value
+    chosen.statut = models.ProjectStatus.PROPOSE.value
+    _make_room(planning, blocks[0])
+    _add_blocks(db, planning, blocks)
+    db.commit()
+    db.refresh(planning)
 
 
 def _add_blocks(db: Session, planning: models.GeneratedPlanning, blocks: list[dict]) -> None:
@@ -242,8 +431,15 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
     preferences = json.loads(weekly_input.preferences or "[]")
 
     # Les sorties d'abord : le reste s'organise autour.
-    outings = select_outings(db, json.loads(weekly_input.sortie_ids or "[]"), weekly_input.nombre_sorties, days)
+    # Les demandées, puis une idée de l'IA, puis au hasard dans la liste.
+    count = weekly_input.nombre_sorties
     bounds = day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher)
+    requested_ids = json.loads(weekly_input.sortie_ids or "[]")
+    ideas_wanted = count > len(requested_ids)
+    proposed, outing_warning = _propose_outings(db, days, imperatives, bounds) if ideas_wanted else ([], "")
+    outings = select_outings(db, requested_ids, count - bool(proposed), days)
+    if proposed:
+        outings.insert(len(requested_ids), _idea_outing(proposed[0]))
     outing_blocks, unplaced = place_outings(days, imperatives, outings, preferences, bounds)
     occupied = imperatives + outing_blocks + _pause_slots(weekly_input)
 
@@ -251,7 +447,7 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
     shares = json.loads(weekly_input.repartition) if weekly_input.repartition else None
     wants_project = not shares or shares["projet_dev"] > 0
     skills = subjects["projet_dev_skills"] if wants_project else []
-    ideas = _propose_projects(db, weekly_input, skills) if skills else []
+    ideas, github_warning = _propose_projects(db, weekly_input, skills) if skills else ([], "")
     project = ideas[0] if ideas else None
 
     activities = {
@@ -265,10 +461,21 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
     _add_blocks(db, planning, blocks)
     if project:
         _record_projects(planning, skills, ideas)
+    # L'idée n'est "au planning" que si elle y a trouvé sa place.
+    if proposed and any(o.source_id == proposed[0]["id"] for o in unplaced):
+        _discard_open(planning.outing_ideas)
+    else:
+        _record_outings(planning, proposed)
     db.commit()
     db.refresh(planning)
 
-    warnings = []
+    session_warning = ""
+    if project:
+        session_warning = _detail_sessions(planning, project["titre"], project["description"], project.get("url"))
+        db.commit()
+        db.refresh(planning)
+
+    warnings = [w for w in (outing_warning, github_warning, session_warning) if w]
     if not blocks:
         warnings.append("Aucune activité n'a pu être placée cette semaine.")
     # 0 = l'utilisateur ne veut rien dans cette catégorie : pas d'avertissement.
@@ -280,7 +487,7 @@ def _run_generation(db: Session, planning: models.GeneratedPlanning, imperatives
         warnings.append("Aucun projet dev disponible en base pour cette semaine.")
     elif skills and not project:
         warnings.append("Génération IA du projet dev échouée (Ollama indisponible ou réponse invalide).")
-    if weekly_input.nombre_sorties > len(outings):
+    if count > len(outings):
         warnings.append("Pas assez de sorties à faire dans ta liste.")
     for outing in unplaced:
         warnings.append(f"Pas de créneau cette semaine pour la sortie « {outing.nom} ».")
@@ -317,6 +524,43 @@ def regenerate_llm_blocks(db: Session, planning: models.GeneratedPlanning) -> mo
     return planning
 
 
+def regenerate_outings(db: Session, planning: models.GeneratedPlanning) -> models.GeneratedPlanning:
+    """
+    Propose trois autres sorties et met la première à la place de l'idée en
+    cours. En cas d'échec, le planning reste tel quel.
+    """
+    weekly_input = planning.weekly_input
+    days = _days(weekly_input)
+    current = next((i for i in planning.outing_ideas if i.statut == models.ProjectStatus.PROPOSE.value), None)
+    old_block = _idea_block(planning, current) if current else None
+    kept = [b for b in planning.blocks if b is not old_block and b.categorie in (
+        models.ActivityCategory.IMPERATIF_RECURRENT, models.ActivityCategory.IMPERATIF_EXCEPTIONNEL,
+        models.ActivityCategory.SORTIE,
+    )]
+    other_days = {b.jour for b in kept if b.categorie == models.ActivityCategory.SORTIE}
+    events, warning = _propose_outings(
+        db, [d for d in days if d not in other_days] or days, _occupied_by_blocks(kept),
+        day_bounds(weekly_input.heure_lever, weekly_input.heure_coucher),
+    )
+    if not events:
+        planning.generation_warning = warning
+        return planning
+
+    # Toutes au choix, puis la première est choisie comme le ferait un clic.
+    previous = [i for i in planning.outing_ideas if i.statut == models.ProjectStatus.ALTERNATIVE.value]
+    _discard_open(previous)
+    _record_outings_as_choices(planning, events)
+    db.commit()
+    db.refresh(planning)
+    first = next(i for i in planning.outing_ideas
+                 if i.statut == models.ProjectStatus.ALTERNATIVE.value and i.source_id == events[0]["id"])
+    choose_outing(db, planning, first.id)
+    if current and current.statut != models.ProjectStatus.PROPOSE.value:
+        current.statut = models.ProjectStatus.ECARTE.value
+        db.commit()
+    return planning
+
+
 def regenerate_project(db: Session, planning: models.GeneratedPlanning) -> models.GeneratedPlanning:
     """
     Remplace uniquement l'idée de projet dev, sur les mêmes compétences et les
@@ -336,7 +580,7 @@ def regenerate_project(db: Session, planning: models.GeneratedPlanning) -> model
         planning.generation_warning = "Aucun projet dev disponible en base pour cette semaine."
         return planning
 
-    ideas = _propose_projects(db, weekly_input, skills, autre_idee=True)
+    ideas, github_warning = _propose_projects(db, weekly_input, skills, autre_idee=True)
     project = ideas[0] if ideas else None
     if not project:
         planning.generation_warning = (
@@ -346,7 +590,7 @@ def regenerate_project(db: Session, planning: models.GeneratedPlanning) -> model
         return planning
 
     if _dev_blocks(planning):
-        _rename_dev_blocks(planning, project["titre"], project["description"])
+        _rename_dev_blocks(planning, project["titre"], _described(project["description"], project.get("url")))
     else:
         # Aucun créneau dev (échec précédent) : on utilise le temps encore libre.
         days = _days(weekly_input)
@@ -363,4 +607,8 @@ def regenerate_project(db: Session, planning: models.GeneratedPlanning) -> model
     _record_projects(planning, skills, ideas)
     db.commit()
     db.refresh(planning)
+    session_warning = _detail_sessions(planning, project["titre"], project["description"], project.get("url"))
+    db.commit()
+    db.refresh(planning)
+    planning.generation_warning = " ".join(filter(None, [github_warning, session_warning])) or None
     return planning

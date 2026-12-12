@@ -12,9 +12,10 @@ from app import models, schemas
 from app.utils import next_monday, week_dates, WEEKDAY_NAMES_FR
 from app.web_templates import templates
 from app.services.planning_service import (
-    choose_project, generate_planning as generate_planning_service, regenerate_llm_blocks, regenerate_project,
+    choose_outing, choose_project, generate_planning as generate_planning_service, regenerate_llm_blocks,
+    regenerate_outings, regenerate_project,
 )
-from app.services import interests
+from app.services import github, interests
 from app.services.assembly import MEALS, parse_time
 from app.services import ai, briefing, nextcloud_service
 
@@ -226,6 +227,31 @@ def choose_project_web(planning_id: int, idea_id: int, db: Session = Depends(get
     if planning and planning.statut != models.PlanningStatus.VALIDE:
         choose_project(db, planning, idea_id)
     return RedirectResponse(f"/planning/{planning_id}", status_code=303)
+
+
+@router.post("/planning/{planning_id}/regenerate-outings")
+def regenerate_outings_web(planning_id: int, db: Session = Depends(get_db)):
+    planning = db.get(models.GeneratedPlanning, planning_id)
+    if not planning or planning.statut == models.PlanningStatus.VALIDE:
+        return RedirectResponse(f"/planning/{planning_id}", status_code=303)
+    return _back_to_planning(regenerate_outings(db, planning))
+
+
+@router.post("/planning/{planning_id}/sortie/{idea_id}")
+def choose_outing_web(planning_id: int, idea_id: int, db: Session = Depends(get_db)):
+    planning = db.get(models.GeneratedPlanning, planning_id)
+    if not planning or planning.statut == models.PlanningStatus.VALIDE:
+        return RedirectResponse(f"/planning/{planning_id}", status_code=303)
+    choose_outing(db, planning, idea_id)
+    return _back_to_planning(planning)
+
+
+def _back_to_planning(planning: models.GeneratedPlanning) -> RedirectResponse:
+    url = f"/planning/{planning.id}"
+    warning = getattr(planning, "generation_warning", None)
+    if warning:
+        url += "?" + urlencode({"generation_warning": warning})
+    return RedirectResponse(url, status_code=303)
 
 
 @router.post("/planning/{planning_id}/blocks", response_class=HTMLResponse)
@@ -444,7 +470,11 @@ def _outing_row(request: Request, db: Session, outing_id: int, template: str):
 @router.get("/sorties", response_class=HTMLResponse)
 def outings_page(request: Request, db: Session = Depends(get_db)):
     items = db.query(models.Outing).order_by(models.Outing.faite, models.Outing.nom).all()
-    return templates.TemplateResponse(request, "sorties.html", {"active": "sorties", "items": items, **OUTING_CHOICES})
+    ideas = db.query(models.OutingIdea).order_by(models.OutingIdea.id.desc()).limit(30).all()
+    return templates.TemplateResponse(request, "sorties.html", {
+        "active": "sorties", "items": items, "ideas": ideas,
+        "added": {o.source_id for o in items if o.source_id}, **OUTING_CHOICES,
+    })
 
 
 @router.post("/sorties")
@@ -562,13 +592,19 @@ def projects_page(request: Request, db: Session = Depends(get_db)):
     items = db.query(models.ProjectIdea).order_by(models.ProjectIdea.id.desc()).all()
     return templates.TemplateResponse(request, "projets.html", {
         "active": "projets", "items": items, "statuses": PROJECT_STATUS_LABELS,
-        "interests": interests.get_text(db),
+        "interests": interests.get_text(db), "github_user": github.get_user(db),
     })
 
 
 @router.post("/projets/interets")
 def project_interests(centres_interet: str = Form(""), db: Session = Depends(get_db)):
     interests.save_text(db, centres_interet)
+    return RedirectResponse("/projets", status_code=303)
+
+
+@router.post("/projets/github")
+def project_github(github_compte: str = Form(""), db: Session = Depends(get_db)):
+    github.save_user(db, github_compte)
     return RedirectResponse("/projets", status_code=303)
 
 
