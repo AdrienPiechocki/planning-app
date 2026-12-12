@@ -269,6 +269,18 @@ def create_week(
     # Ce que le message demande explicitement, repéré par le code, remplace les
     # choix du modèle : un petit modèle en oublie, et en ajoute de son cru.
     cited = title_match.mentioned(message, media.all())
+    # Une saga sans titre précis : l'épisode en cours, s'il n'y en a qu'un.
+    series_notes = []
+    for label, members in title_match.series_mentioned(message, media.all()):
+        if any(m in cited for m in members):
+            continue
+        started = [m for m in members if m.statut == models.MediaStatus.EN_COURS]
+        if len(started) == 1:
+            cited.append(started[0])
+            series_notes.append(f"Pour « {label} », j'ai pris « {started[0].titre} », que tu as en cours.")
+        else:
+            titles = ", ".join(f"« {m.titre} »" for m in members)
+            series_notes.append(f"« {label} » désigne plusieurs titres ({titles}) : précise lequel.")
     cited_games = [m.id for m in cited if m.type == models.MediaType.JEU_VIDEO]
     cited_films = [m.id for m in cited if m.type != models.MediaType.JEU_VIDEO]
     playable = media.filter(
@@ -299,6 +311,7 @@ def create_week(
         elif genres:
             notes.append(f"Aucun jeu ne réunit les genres « {', '.join(genres)} ».")
         resume = " ".join(notes)
+    resume = " ".join(filter(None, [resume, *series_notes]))
     if new_skills:
         resume = f"{resume} Projet de la semaine sur : {', '.join(new_skills)} (sans l'ajouter à tes compétences).".strip()
 

@@ -48,3 +48,33 @@ def test_title_missed_by_the_ai_is_still_scheduled(client, monkeypatch):
         assert week.resume == "Titres reconnus dans ta bibliothèque : Serial Experiments Lain."
         titles = {b.titre for b in db.query(models.PlanningBlock)}
         assert titles == {"Regarder Serial Experiments Lain"}
+
+
+RANGER = ["Pokemon Ranger - Shadows of Almia", "Pokemon Ranger - Guardian Signs"]
+
+
+@pytest.mark.parametrize("statuses, chosen, note", [
+    (["en_cours", "a_faire"], 0, "j'ai pris « Pokemon Ranger - Shadows of Almia »"),
+    (["a_faire", "a_faire"], None, "précise lequel"),
+])
+def test_a_series_name_picks_the_episode_in_progress(client, monkeypatch, statuses, chosen, note):
+    ids = [
+        client.post("/api/media/", json={"titre": t, "type": "jeu_video", "statut": s}).json()["id"]
+        for t, s in zip(RANGER, statuses)
+    ]
+    catch = client.post("/api/media/", json={"titre": "The Big Catch: Tacklebox", "type": "jeu_video"}).json()
+    monkeypatch.setattr(ai, "call_ollama", lambda *_args: "{}")
+
+    message = "Je voudrais jouer à Pokémon Ranger 2 et faire du speedrun sur The Big Catch."
+    client.post("/semaine", data={"semaine_du": "2027-01-04", "message": message})
+
+    with SessionLocal() as db:
+        week = db.query(models.WeeklyInput).one()
+        expected = {catch["id"]} | ({ids[chosen]} if chosen is not None else set())
+        assert set(json.loads(week.loisir_jeu_media_ids)) == expected
+        assert note in week.resume
+
+
+def test_a_precise_title_is_not_a_series():
+    cited = mentioned("jouer à Pokémon Ranger Guardian Signs", RANGER, title=lambda t: t)
+    assert cited == ["Pokemon Ranger - Guardian Signs"]

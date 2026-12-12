@@ -5,6 +5,9 @@ Un titre est reconnu s'il est cité en entier ("Outer Wilds"), ou par un mot qui
 n'appartient qu'à lui ("Lain" pour "Serial Experiments Lain"). Un mot isolé n'est
 retenu que s'il porte une majuscule en cours de phrase ou suit un verbe comme
 "regarder" ou "jouer à", pour ne pas prendre un mot courant pour un titre.
+
+Une saga citée sans titre précis ("Pokémon Ranger 2") est signalée à part : voir
+`series_mentioned`.
 """
 import re
 import unicodedata
@@ -43,6 +46,27 @@ def _pointed_words(clause: str, starts_sentence: bool) -> set[str]:
                 following.pop(0)
             found.update(following[:1])
     return found
+
+
+def series_mentioned(message: str, items: list, title=lambda item: item.titre) -> list[tuple[str, list]]:
+    """
+    Les sagas citées (hors phrases négatives) : (nom, ses titres), pour celles qui
+    en comptent plusieurs. La saga est ce qui précède " - " ou ":" dans un titre.
+    """
+    series: dict[str, tuple[str, list]] = {}
+    for item in items:
+        prefix, *subtitle = re.split(r"\s+[-–—]\s+|\s*:\s+", title(item), maxsplit=1)
+        key = _name(prefix)
+        # Un seul mot ("Pokemon") couvrirait des titres sans rapport.
+        if subtitle and len(key.split()) >= 2:
+            series.setdefault(key, (prefix.strip(), []))[1].append(item)
+    clauses = [
+        f" {text} " for text in map(plain, CLAUSE_END.split(message)) if text and not NEGATION.search(f" {text} ")
+    ]
+    return [
+        (label, members) for key, (label, members) in series.items()
+        if len(members) > 1 and any(f" {key} " in clause for clause in clauses)
+    ]
 
 
 def mentioned(message: str, items: list, title=lambda item: item.titre) -> list:
