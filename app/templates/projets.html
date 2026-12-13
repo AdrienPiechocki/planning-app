@@ -25,6 +25,12 @@
   <button type="submit" class="btn-sm">Enregistrer</button>
 </form>
 
+{% if items %}
+<form method="post" action="/projets/vider" style="margin-top: 1.5rem;" onsubmit="return confirm('Vider l\'historique, projets terminés et écartés compris ? Les projets en cours et celui au planning sont gardés. L\'IA pourra reproposer les idées effacées.');">
+  <button type="submit" class="btn-sm btn-danger">Vider l'historique</button>
+</form>
+{% endif %}
+
 <div class="table-wrap" style="margin-top: 1.5rem;">
 <table>
   <thead><tr><th>Projet</th><th>Sujets</th><th>Proposé le</th><th>Statut</th><th></th></tr></thead>

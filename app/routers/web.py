@@ -12,7 +12,8 @@ from app import models, schemas
 from app.utils import next_monday, week_dates, WEEKDAY_NAMES_FR
 from app.web_templates import templates
 from app.services.planning_service import (
-    choose_outing, choose_project, generate_planning as generate_planning_service, regenerate_llm_blocks,
+    choose_outing, choose_project, clear_history, generate_planning as generate_planning_service,
+    regenerate_llm_blocks,
     refine_project, regenerate_outings, regenerate_project,
 )
 from app.services import github, interests
@@ -493,6 +494,12 @@ async def outing_create(request: Request, db: Session = Depends(get_db)):
     return RedirectResponse("/sorties", status_code=303)
 
 
+@router.post("/sorties/propositions/vider")
+def outing_ideas_clear(db: Session = Depends(get_db)):
+    clear_history(db, models.OutingIdea)
+    return RedirectResponse("/sorties", status_code=303)
+
+
 @router.get("/sorties/{outing_id}/edit", response_class=HTMLResponse)
 def outing_edit_form(outing_id: int, request: Request, db: Session = Depends(get_db)):
     return _outing_row(request, db, outing_id, "outing_row_edit.html")
@@ -614,6 +621,12 @@ def project_interests(centres_interet: str = Form(""), db: Session = Depends(get
 @router.post("/projets/github")
 def project_github(github_compte: str = Form(""), db: Session = Depends(get_db)):
     github.save_user(db, github_compte)
+    return RedirectResponse("/projets", status_code=303)
+
+
+@router.post("/projets/vider")
+def projects_clear(db: Session = Depends(get_db)):
+    clear_history(db, models.ProjectIdea)
     return RedirectResponse("/projets", status_code=303)
 
 

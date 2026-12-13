@@ -11,7 +11,7 @@ Principe de conception :
 """
 import json
 import logging
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -245,6 +245,25 @@ def _record_projects(planning: models.GeneratedPlanning, skills: list, ideas: li
             skill_ids=json.dumps([s.id for s in skills if s.id is not None]),
             statut=OPEN_STATUSES[0 if index == 0 else 1],
         ))
+
+
+def clear_history(db: Session, model: type[models.ProjectIdea] | type[models.OutingIdea]) -> None:
+    """
+    Oublie les idées proposées par l'IA (`model` : projets ou sorties). Restent
+    celles au planning de la semaine en cours ou à venir, pour pouvoir encore les
+    remplacer, et les projets en cours.
+    """
+    current = {
+        planning_id for (planning_id,) in
+        db.query(models.GeneratedPlanning.id)
+        .join(models.WeeklyInput)
+        .filter(models.WeeklyInput.semaine_du > date.today() - timedelta(days=7))
+    }
+    for idea in db.query(model):
+        on_planning = idea.statut == models.ProjectStatus.PROPOSE.value and idea.planning_id in current
+        if not on_planning and idea.statut != models.ProjectStatus.EN_COURS.value:
+            db.delete(idea)
+    db.commit()
 
 
 def _dev_blocks(planning: models.GeneratedPlanning) -> list[models.PlanningBlock]:

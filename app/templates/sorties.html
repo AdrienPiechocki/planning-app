@@ -53,6 +53,9 @@
 {% if ideas %}
 <h2 style="margin-top: 2.5rem;">Proposées par l'IA</h2>
 <p class="muted small">Les 30 dernières. Elles ne sont pas reproposées.</p>
+<form method="post" action="/sorties/propositions/vider" style="margin-bottom: 1rem;" onsubmit="return confirm('Vider l\'historique des propositions ? La sortie au planning est gardée. L\'IA pourra reproposer les sorties effacées.');">
+  <button type="submit" class="btn-sm btn-danger">Vider l'historique</button>
+</form>
 <div class="stack">
   {% for idea in ideas %}
   <div class="card">
