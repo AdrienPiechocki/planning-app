@@ -33,6 +33,8 @@ class Settings(BaseSettings):
 
     # Base de Ludodex, pour l'import en un clic quand l'app tourne sur la même machine
     ludodex_db_path: str = "~/.local/share/ludodex/games.db"
+    # Relit cette base à chaque changement, sans import à la main
+    ludodex_sync: bool = True
 
     # Plage horaire à remplir et pauses fixes à respecter (recherche/dev/loisir)
     day_start_time: str = "10:00"

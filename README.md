@@ -151,6 +151,9 @@ Ludodex.
 - **Jeux (Ludodex)** : envoie `games.db`, ou, si l'application tourne sur la même
   machine, importe-le directement. Par défaut seuls les jeux installés, en cours
   ou favoris sont pris ; les jeux masqués et abandonnés sont ignorés.
+  Sur la même machine, la synchronisation est automatique (`LUDODEX_SYNC`) : à
+  l'ouverture de `/semaine` ou `/media`, les changements de Ludodex sont repris,
+  et les jeux masqués, abandonnés ou retirés quittent la bibliothèque.
 - **Films et séries (Nextcloud)** : un dossier pour les films, un autre pour les
   séries. Donne son adresse (copiée depuis le navigateur), un lien de partage de
   ton serveur ou son chemin. Toute l'arborescence est lue : une vidéo à la racine
@@ -180,6 +183,7 @@ sorties ; il n'est planifié qu'à ses dates, et un spectacle garde son horaire.
 | `NEXTCLOUD_URL`, `NEXTCLOUD_USERNAME`, `NEXTCLOUD_APP_PASSWORD` | vides | Accès Nextcloud |
 | `NEXTCLOUD_CALENDAR_NAME` | `planning` | Agenda cible (créé s'il n'existe pas) |
 | `LUDODEX_DB_PATH` | `~/.local/share/ludodex/games.db` | Base Ludodex locale |
+| `LUDODEX_SYNC` | `true` | Synchronise la bibliothèque à chaque changement de cette base |
 | `DAY_START_TIME`, `DAY_END_TIME` | `10:00`, `22:30` | Lever et coucher proposés pour chaque semaine |
 | `PAUSE_TIMES` | `12:30-13:30,16:00-16:30,20:00-21:00` | Pauses proposées pour chaque semaine |
 | `PAUSE_DURATION_MINUTES` | `30` | Durée d'une pause indiquée sans heure de fin |

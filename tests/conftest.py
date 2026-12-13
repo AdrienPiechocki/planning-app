@@ -15,6 +15,7 @@ os.environ["AUTH_USERNAME"] = ""
 os.environ["AUTH_PASSWORD"] = ""
 os.environ["NEXTCLOUD_URL"] = ""
 os.environ["GITHUB_TOKEN"] = ""
+os.environ["LUDODEX_SYNC"] = "false"
 os.environ["OLLAMA_WRITER_MODEL"] = ""
 
 import pytest

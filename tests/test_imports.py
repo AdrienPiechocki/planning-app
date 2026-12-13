@@ -279,3 +279,25 @@ def test_large_library_is_trimmed_for_the_ai(client):
 
     assert len(context["jeux"]) == briefing.MAX_ITEMS
     assert context["jeux"][0]["titre"] == "Outer Wilds"
+
+
+def test_ludodex_sync_follows_the_database(client, tmp_path, monkeypatch):
+    path = ludodex_db(tmp_path / "games.db", GAMES)
+    monkeypatch.setattr(ludodex.settings, "ludodex_db_path", str(path))
+    monkeypatch.setattr(ludodex.settings, "ludodex_sync", True)
+
+    def titles():
+        assert client.get("/media").status_code == 200
+        with SessionLocal() as db:
+            return sorted(m.titre.casefold() for m in db.query(models.MediaItem))
+
+    assert titles() == ["en cours", "installé"]
+
+    connection = sqlite3.connect(path)
+    connection.execute("UPDATE games SET hidden = 1 WHERE name = 'En cours'")
+    connection.execute("UPDATE games SET installed = 0 WHERE name LIKE 'install%'")
+    connection.execute("UPDATE games SET installed = 1 WHERE name = 'Au fond du backlog'")
+    connection.commit()
+    connection.close()
+    # Le jeu masqué disparaît, le désinstallé reste
+    assert titles() == ["au fond du backlog", "installé"]

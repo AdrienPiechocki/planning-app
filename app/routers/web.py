@@ -16,11 +16,15 @@ from app.services.planning_service import (
     regenerate_llm_blocks,
     refine_project, regenerate_outings, regenerate_project,
 )
-from app.services import github, interests
+from app.services import github, interests, ludodex
 from app.services.assembly import MEALS, default_pauses, parse_time
 from app.services import ai, briefing, nextcloud_service
 
 router = APIRouter(include_in_schema=False)
+
+
+def _sync_library(db: Session = Depends(get_db)) -> None:
+    ludodex.sync(db)
 
 
 def _empty_str_to_none(value: str | None):
@@ -85,12 +89,12 @@ def _pauses_from_form(form) -> dict | None:
     return pauses
 
 
-@router.get("/semaine", response_class=HTMLResponse)
+@router.get("/semaine", response_class=HTMLResponse, dependencies=[Depends(_sync_library)])
 def semaine_form(request: Request, db: Session = Depends(get_db)):
     return _semaine_page(request, db, semaine_du=next_monday().isoformat())
 
 
-@router.post("/semaine")
+@router.post("/semaine", dependencies=[Depends(_sync_library)])
 async def semaine_submit(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     semaine_du = date.fromisoformat(form["semaine_du"])
@@ -390,7 +394,7 @@ def planning_delete(planning_id: int, force: bool = Form(False), db: Session = D
 # ---------------------------------------------------------------------------
 # Bibliothèque média
 # ---------------------------------------------------------------------------
-@router.get("/media", response_class=HTMLResponse)
+@router.get("/media", response_class=HTMLResponse, dependencies=[Depends(_sync_library)])
 def media_page(request: Request, db: Session = Depends(get_db)):
     items = db.query(models.MediaItem).order_by(models.MediaItem.created_at.desc()).all()
     return templates.TemplateResponse(request, "media.html", {"active": "media", "items": items})
