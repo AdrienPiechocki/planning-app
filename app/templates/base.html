@@ -3,22 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}Planning{% endblock %} · planning://</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <meta name="color-scheme" content="dark">
+  <title>{% block title %}Planning{% endblock %} · Planning</title>
   <link rel="stylesheet" href="/static/css/style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/htmx/1.9.12/htmx.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/alpinejs/3.13.5/cdn.min.js" defer></script>
 </head>
 <body>
-  <nav class="topnav" x-data="{ open: false }" @keyup.escape="open = false">
-    <div class="topnav__row">
-      <span class="topnav__logo">planning://</span>
-      <button type="button" class="topnav__toggle" @click="open = !open" :aria-expanded="open.toString()" aria-label="Ouvrir le menu">
-        <span></span><span></span><span></span>
-      </button>
-    </div>
-    <div class="topnav__links" :class="{ 'topnav__links--open': open }" @click="open = false">
+  <header class="topbar">
+    <a class="brand" href="/semaine"><span class="logo"></span>Planning</a>
+    <nav>
       <a href="/semaine" class="{{ 'active' if active == 'semaine' else '' }}">Cette semaine</a>
       <a href="/media" class="{{ 'active' if active == 'media' else '' }}">Bibliothèque</a>
       <a href="/sorties" class="{{ 'active' if active == 'sorties' else '' }}">Sorties</a>
@@ -26,8 +20,8 @@
       <a href="/projets" class="{{ 'active' if active == 'projets' else '' }}">Projets</a>
       <a href="/constraints" class="{{ 'active' if active == 'constraints' else '' }}">Impératifs récurrents</a>
       <a href="/import" class="{{ 'active' if active == 'import' else '' }}">Importer</a>
-    </div>
-  </nav>
+    </nav>
+  </header>
   <main class="container">
     {% block content %}{% endblock %}
   </main>

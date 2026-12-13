@@ -6,4 +6,4 @@ import pytest
 def test_page_renders(client, path):
     response = client.get(path)
     assert response.status_code == 200
-    assert "planning://" in response.text
+    assert "· Planning</title>" in response.text
