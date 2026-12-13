@@ -11,8 +11,7 @@ import tempfile
 _tmp_dir = tempfile.mkdtemp(prefix="planning-tests-")
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{_tmp_dir}/test.db"
 # Isole les tests du fichier .env local
-os.environ["AUTH_USERNAME"] = ""
-os.environ["AUTH_PASSWORD"] = ""
+os.environ["ALLOWED_HOSTS"] = "testserver"
 os.environ["NEXTCLOUD_URL"] = ""
 os.environ["GITHUB_TOKEN"] = ""
 os.environ["LUDODEX_SYNC"] = "false"

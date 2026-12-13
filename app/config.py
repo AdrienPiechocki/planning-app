@@ -11,9 +11,8 @@ class Settings(BaseSettings):
     # Base de données
     database_url: str = "sqlite:///./planning.db"
 
-    # Authentification HTTP Basic (désactivée si les deux valeurs sont vides)
-    auth_username: str = ""
-    auth_password: str = ""
+    # Noms et adresses acceptés dans l'URL ("planning-relais" : test d'état du dashboard)
+    allowed_hosts: str = "planning.adrien-dev.fr,planning-relais,planning-app,100.89.199.95,localhost,127.0.0.1"
 
     # Nextcloud (sync Calendar)
     nextcloud_url: str = Field(default="", description="URL de base de ton Nextcloud, ex: https://cloud.example.com")

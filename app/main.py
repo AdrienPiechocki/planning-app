@@ -7,12 +7,13 @@ import logging
 import httpx
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.auth import BasicAuthMiddleware
 from app.config import settings
 from app.database import engine
 from app.migrate import run_migrations
 from app.routers import constraints, imports, media, outings, skills, planning, web
+from app.security import CrossSiteMiddleware
 from app.services import nextcloud_service
 
 logger = logging.getLogger(__name__)
@@ -26,15 +27,10 @@ app = FastAPI(
     version="0.1.0",
 )
 
-if settings.auth_username or settings.auth_password:
-    app.add_middleware(
-        BasicAuthMiddleware,
-        username=settings.auth_username,
-        password=settings.auth_password,
-    )
-else:
-    logger.warning("Authentification désactivée : définis AUTH_USERNAME et AUTH_PASSWORD "
-                   "avant d'exposer l'application sur le réseau.")
+app.add_middleware(CrossSiteMiddleware)
+# Sans mot de passe, le contrôle du nom demandé bloque le « DNS rebinding »
+app.add_middleware(TrustedHostMiddleware,
+                   allowed_hosts=[h.strip() for h in settings.allowed_hosts.split(",")])
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 

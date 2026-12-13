@@ -175,7 +175,7 @@ sorties ; il n'est planifié qu'à ses dates, et un spectacle garde son horaire.
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `AUTH_USERNAME`, `AUTH_PASSWORD` | vides | Authentification HTTP Basic (obligatoire avec Docker) |
+| `ALLOWED_HOSTS` | domaine, adresse Tailscale, `localhost` | Noms et adresses acceptés dans l'URL |
 | `DATABASE_URL` | `sqlite:///./planning.db` | Base de données |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Serveur Ollama |
 | `OLLAMA_MODEL` | `gemma3n` | Modèle utilisé |
@@ -206,7 +206,7 @@ Vérifications : `GET /api/ollama/health` et `GET /api/nextcloud/health`.
 Ollama tourne aussi en conteneur, et n'est joignable que par l'application.
 
 ```bash
-cp .env.example .env   # AUTH_USERNAME, AUTH_PASSWORD et identifiants Nextcloud
+cp .env.example .env   # identifiants Nextcloud
 docker compose up -d --build
 docker compose logs -f ollama-pull   # suivre le téléchargement du modèle
 ```
@@ -228,11 +228,12 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --buil
 
 La base PostgreSQL démarre vide : les données SQLite ne sont pas migrées.
 
-## Authentification
+## Sécurité
 
-Dès que `AUTH_USERNAME` et `AUTH_PASSWORD` sont définis, les pages, l'API et
-`/docs` sont protégés. Seul `/api/health` reste public. Les écritures déclenchées
-depuis un autre site sont refusées.
+L'application n'a pas de mot de passe : quiconque la joint peut tout lire et
+tout modifier. Elle doit rester sur le réseau local ou Tailscale (le filtre
+`ipallowlist` de `docker-compose.yml`), jamais sur Internet. Les écritures
+déclenchées depuis un autre site et les noms d'hôte inconnus sont refusés.
 
 ## Développement
 

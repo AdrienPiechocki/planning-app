@@ -36,9 +36,6 @@ services:
       - .env
     environment:
       DATABASE_URL: sqlite:////app/data/planning.db
-      # Obligatoires : l'application est exposée sur Internet
-      AUTH_USERNAME: "${AUTH_USERNAME:?définis AUTH_USERNAME dans .env}"
-      AUTH_PASSWORD: "${AUTH_PASSWORD:?définis AUTH_PASSWORD dans .env}"
       OLLAMA_BASE_URL: "http://ollama:11434"
     volumes:
       - ./data:/app/data
@@ -51,6 +48,9 @@ services:
       - "traefik.http.routers.planning-app.entrypoints=websecure"
       - "traefik.http.routers.planning-app.tls.certresolver=letsencrypt"
       - "traefik.http.services.planning-app.loadbalancer.server.port=8000"
+      # pas de mot de passe : réseau local et appareils Tailscale seulement
+      - "traefik.http.middlewares.planning-app-lan.ipallowlist.sourcerange=192.168.1.0/24,100.64.0.0/10"
+      - "traefik.http.routers.planning-app.middlewares=planning-app-lan"
 
 networks:
   proxy:
