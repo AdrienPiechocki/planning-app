@@ -3,7 +3,7 @@
 :root {
   color-scheme: dark;
   --bg: #0d0e11; --card: #16181d; --raised: #1f222a; --line: #292d37;
-  --text: #eceef2; --dim: #8f96a3; --accent: #5a9cf0; --accent-ink: #06101f;
+  --text: #eceef2; --dim: #8f96a3; --accent: #3fc13f; --accent-ink: #04150a;
   --danger: #e25555; --warn: #fab219; --good: #3fc13f;
   --radius: 14px; --radius-sm: 9px;
 
@@ -31,7 +31,7 @@ p { margin: 0.4rem 0 0.8rem; }
 }
 .brand { display: flex; align-items: center; gap: 0.55rem; color: var(--text); font-weight: 700; }
 .brand:hover { text-decoration: none; }
-.logo { width: 18px; height: 18px; border-radius: 6px; background: linear-gradient(135deg, var(--accent), #9085e9); }
+.logo { width: 18px; height: 18px; border-radius: 6px; background: linear-gradient(135deg, var(--accent), #2fb8a6); }
 .topbar nav { display: flex; gap: 0.25rem; flex-wrap: wrap; }
 .topbar nav a { color: var(--dim); padding: 0.35rem 0.8rem; border-radius: 999px; white-space: nowrap; }
 .topbar nav a:hover { color: var(--text); background: var(--card); text-decoration: none; }
