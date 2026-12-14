@@ -1,0 +1,9 @@
+[Unit]
+Description=Surveille la base Ludodex
+
+[Path]
+PathModified=%h/.local/share/ludodex/games.db
+PathModified=%h/.local/share/ludodex/games.db-wal
+
+[Install]
+WantedBy=default.target

@@ -228,6 +228,30 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --buil
 
 La base PostgreSQL démarre vide : les données SQLite ne sont pas migrées.
 
+## Sur le Raspberry Pi, avec Ollama sur le PC
+
+C'est l'installation en service pour `planning.adrien-dev.fr`. Le Pi fait tourner
+l'application (`docker-compose.pi.yml`) et garde la base ; le PC ne fournit
+qu'Ollama, partagé sur Tailscale (`tailscale serve --bg --tcp 11434
+tcp://127.0.0.1:11434`). PC éteint, le site reste consultable, mais aucun message
+ne peut être lu.
+
+Sur le Pi, `.env` contient `COMPOSE_FILE=docker-compose.pi.yml`. Mise à jour,
+après un `git push` :
+
+```bash
+cd /mnt/ssd/containers/planning-app && git pull && docker compose up -d --build
+```
+
+La base Ludodex reste sur le PC, qui en envoie une copie au Pi à chaque
+changement :
+
+```bash
+cp deploy/ludodex-vers-pi.{service,path} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now ludodex-vers-pi.path ludodex-vers-pi.service
+```
+
 ## Sécurité
 
 L'application n'a pas de mot de passe : quiconque la joint peut tout lire et

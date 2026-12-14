@@ -1,0 +1,37 @@
+# Raspberry Pi : l'application seule, derrière Traefik. Ollama reste sur le PC,
+# joint par Tailscale ; la base Ludodex est envoyée par le PC (voir deploy/).
+# Sur le Pi, .env contient COMPOSE_FILE=docker-compose.pi.yml
+services:
+  planning-app:
+    build: .
+    container_name: planning-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      TZ: Europe/Paris
+      DATABASE_URL: sqlite:////app/data/planning.db
+      OLLAMA_BASE_URL: "http://100.89.199.95:11434"
+      LUDODEX_DB_PATH: /ludodex/games.db
+    volumes:
+      - ./data:/app/data
+      - ./ludodex:/ludodex:ro
+    networks:
+      proxy:
+        # nom testé par le dashboard
+        aliases:
+          - planning-relais
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.planning.rule=Host(`planning.adrien-dev.fr`)"
+      - "traefik.http.routers.planning.entrypoints=websecure"
+      - "traefik.http.routers.planning.tls.certresolver=letsencrypt"
+      - "traefik.http.services.planning.loadbalancer.server.port=8000"
+      # pas de mot de passe : réseau local et appareils Tailscale seulement
+      - "traefik.http.middlewares.planning-lan.ipallowlist.sourcerange=192.168.1.0/24,100.64.0.0/10"
+      - "traefik.http.routers.planning.middlewares=planning-lan"
+
+networks:
+  proxy:
+    external: true

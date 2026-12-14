@@ -1,0 +1,12 @@
+[Unit]
+Description=Envoie la base Ludodex au Raspberry Pi (planning-app)
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=%h/Projets/planning-app/deploy/ludodex-vers-pi.sh
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=default.target
